@@ -1,0 +1,50 @@
+name: Maintenance delay check
+on:
+  schedule:
+    - cron: '43 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: maintenance-delay-check
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test_check_schedule.py
+      - name: Check the last scheduled run and pending builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TITLE='SpaceTab maintenance delayed'
+          REPORT="$RUNNER_TEMP/delay.md"
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/maintenance.yml/runs?branch=main&per_page=100" | python3 scripts/check_schedule.py > "$REPORT"
+          ISSUE=$(gh issue list --state open --author 'app/github-actions' --search "\"$TITLE\" in:title" --json number,title --jq 'map(select(.title=="SpaceTab maintenance delayed"))[0].number')
+          if [[ -s "$REPORT" ]]; then
+            echo >> "$REPORT"
+            echo "[Check maintenance runs](https://github.com/$GITHUB_REPOSITORY/actions/workflows/maintenance.yml)" >> "$REPORT"
+            cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+            if [[ -n "$ISSUE" ]]; then
+              gh issue edit "$ISSUE" --body-file "$REPORT"
+            else
+              gh issue create --title "$TITLE" --body-file "$REPORT"
+            fi
+            echo "::error::Maintenance is delayed"
+            exit 1
+          fi
+          if [[ -n "$ISSUE" ]]; then
+            gh issue close "$ISSUE"
+          fi
+          echo 'No delay detected.' >> "$GITHUB_STEP_SUMMARY"

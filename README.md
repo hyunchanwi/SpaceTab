@@ -27,7 +27,7 @@
 
 SpaceTab started with a simple goal: keep the way an Arc user moves between spaces,
 favorite sites and everyday tabs. It builds on [Cra](https://github.com/VictorKildahl/cra),
-using a native Swift interface and Chromium through CEF. It has its own application identity,
+using a native Swift interface and a bundled Chromium engine. It has its own application identity,
 storage folder and signed update feed.
 
 **This is an experimental personal fork.** The browser source is private. This repository
@@ -131,11 +131,14 @@ eight-hour and manual checks remain as fallbacks. Delivery has no deadline guara
 Only changed source, engine or signing policy triggers a new build. Installation requires
 your action by default.
 
-Updates stop if integration conflicts, tests fail, the app identity changes unexpectedly,
-or signing credentials are missing. Engine updates use compatible, checksummed binaries
-from Cra; a newer Chromium release without a compatible patched CEF binary needs maintainer
-work. Failed maintenance appears in Actions and a maintenance issue. Public GitHub schedules
-can be disabled after 60 days without repository activity and need manual re-enabling.
+The maintenance job checks the arm64 framework pinned by Cra's latest stable release.
+A Chrome update on your Mac does not change SpaceTab. If Chrome is ahead, a compatible
+framework may still be pending. Check the [maintenance issue list](../../issues) and
+the published release metadata before relying on a particular patch level. A release
+can pass verification while the version gap still triggers an alert.
+
+A separate Linux job reports long queues or missing scheduled checks. Both jobs depend
+on GitHub Actions. If schedules are disabled, the monitor stops too.
 
 Application code signing and Sparkle's update signatures are separate checks. Builds run
 without application/update signing credentials; a separate publishing job signs artifacts
@@ -169,7 +172,7 @@ profile share site login storage and, when enabled, favorites.
 <details>
 <summary>Does normal browsing depend on Arc being installed?</summary>
 
-No. SpaceTab has its own Chromium/CEF engine and local browsing profile. Importing Arc
+No. SpaceTab has its own Chromium engine and local browsing profile. Importing Arc
 data needs the data to be available locally; normal browsing uses SpaceTab's own engine.
 Arc's cloud services are not part of this app.
 

@@ -9,7 +9,7 @@ SpaceTab uses two independent signatures:
 
 ## Pipeline
 
-1. **Plan:** every six hours, inspect upstream stable source and compatible codec-enabled CEF assets. Verify engine checksums and merge into a candidate branch. No private source is printed in public logs.
+1. **Planning** runs on a six-hour schedule. The controller reads the framework version, revision and digest from Cra's stable release and compares them with the named release asset. It does not run the remote script or merge the upstream application into SpaceTab. A build candidate pins the verified framework.
 2. **Test/build:** run native/model checks, build an ad-hoc intermediate artifact, and check isolated launch, quit and restore. This job has no publishing token or real app/update signing key. A separate test identity verifies code-signing and Keychain continuity.
 3. **Sign:** validate the artifact bundle identifier, version, feed URL, update key and ZIP paths. Import the pinned app-signing identity into a temporary Keychain. Sign nested code from the inside out, then verify strictly. The browser is never run in the signing job.
 4. **Notarize, when configured:** Developer ID mode additionally requires Apple notarization, ticket stapling and Gatekeeper assessment. Personal mode never claims notarization.
@@ -24,16 +24,22 @@ The displayed release version is generated from the maintenance run number; gaps
 The build checks Sparkle's actual signature tool with disposable keys and tampered archives
 and feeds. Signing imports the persistent identity only after bounded ZIP validation,
 extraction and native-binary inspection. External tools do not inherit Actions credentials.
-Release entitlements retain CEF's JIT requirements but disable DYLD environment injection.
+Release entitlements retain Chromium's JIT requirements but disable DYLD environment injection.
 
-Engine freshness is checked against stable CEF availability and Google's macOS Chrome
-Stable and Extended Stable version history. `release.json` records both Chrome versions
-when available. A lag or failed lookup raises maintenance attention.
+The build checks the downloaded SHA-256. The archive check compares the bundled engine
+manifest and framework version with the candidate. The workflow compares this version
+with Google's macOS Chrome Stable and Extended Stable history. The comparison detects
+version lag. It cannot prove that every security fix is present.
 
-When a Cra source merge conflicts, the planner aborts the merge and confirms the source
-tree is clean. It can still check and build a compatible engine against the existing
-SpaceTab source. The full build, signing and verification checks apply to that candidate.
-The conflict remains visible in the maintenance issue and release metadata.
+If Chrome is ahead or its version lookup fails, the attention job flags the run even
+when publication succeeded. Check the publish and signal steps separately. A missing
+compatible framework requires waiting for upstream or a separate engine build.
+
+An independent Linux job checks every three hours. It opens a delay issue for any
+maintenance run pending over two hours or a gap of over twelve hours without a
+scheduled run. A manual run cannot mask missing schedules. The issue closes after
+recovery. Both workflows depend on GitHub scheduling and can be delayed together.
+GitHub notification settings determine who receives alerts.
 
 ## Release events
 
