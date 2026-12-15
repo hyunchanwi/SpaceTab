@@ -35,6 +35,14 @@ If Chrome is ahead or its version lookup fails, the attention job flags the run 
 when publication succeeded. Check the publish and signal steps separately. A missing
 compatible framework requires waiting for upstream or a separate engine build.
 
+If GitHub reports both Mac capacity exhaustion and an unassigned host before the
+first step, the controller waits 30 minutes and dispatches a fresh plan on the
+other standard Apple silicon image (macos-26 or macos-15). There are at most two
+automatic retries per cycle. A newer main commit or maintenance run supersedes a
+pending retry. Both images can be affected by the same capacity shortage.
+A manual cancellation, an executed step, a failed test, or a signature error
+does not qualify. All release checks run again on the new candidate.
+
 An independent Linux job checks every three hours. It opens a delay issue for any
 maintenance run pending over two hours or a gap of over twelve hours without a
 scheduled run. A manual run cannot mask missing schedules. The issue closes after

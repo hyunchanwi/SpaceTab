@@ -9,6 +9,16 @@ on:
         description: Build even if upstream has not changed
         type: boolean
         default: false
+      mac:
+        description: Standard Apple silicon runner
+        type: choice
+        options: [macos-26, macos-15]
+        default: macos-26
+      retries:
+        description: Previous automatic retries for this update
+        type: choice
+        options: ['0', '1', '2']
+        default: '0'
 
 permissions:
   contents: read
@@ -19,9 +29,11 @@ concurrency:
 
 jobs:
   plan:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      mac: ${{ inputs.mac == 'macos-15' && 'macos-15' || 'macos-26' }}
       changed: ${{ steps.plan.outputs.changed }}
       base: ${{ steps.plan.outputs.base }}
       candidate: ${{ steps.plan.outputs.candidate }}
@@ -38,6 +50,7 @@ jobs:
           persist-credentials: false
       - name: Controller regression tests
         run: |
+          python3 scripts/test_capacity_retry.py
           python3 scripts/test_maintenance.py
           python3 scripts/test_signing.py
           python3 scripts/test_archive_security.py
@@ -59,7 +72,7 @@ jobs:
   build:
     needs: plan
     if: needs.plan.outputs.changed == 'true'
-    runs-on: macos-26
+    runs-on: ${{ needs.plan.outputs.mac }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -73,6 +86,7 @@ jobs:
       - name: Select Xcode
         run: |
           XCODE=$(find /Applications -maxdepth 1 -name 'Xcode_27*.app' | sort | tail -1)
+          if [[ -z "$XCODE" && -d /Applications/Xcode_26.3.app ]]; then XCODE=/Applications/Xcode_26.3.app; fi
           if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE/Contents/Developer"; fi
           xcodebuild -version
       - name: Tests, release build and isolated launch/restore check
@@ -93,7 +107,7 @@ jobs:
 
   sign:
     needs: [plan, build]
-    runs-on: macos-26
+    runs-on: ${{ needs.plan.outputs.mac }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -123,7 +137,7 @@ jobs:
 
   verify-signed:
     needs: [plan, sign]
-    runs-on: macos-26
+    runs-on: ${{ needs.plan.outputs.mac }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -148,7 +162,7 @@ jobs:
     outputs:
       signal: ${{ steps.notify.outcome }}
     needs: [plan, verify-signed]
-    runs-on: macos-26
+    runs-on: ${{ needs.plan.outputs.mac }}
     timeout-minutes: 15
     permissions:
       contents: write
@@ -195,6 +209,49 @@ jobs:
         id: notify
         continue-on-error: true
         run: python3 scripts/notify_release.py
+
+  capacity-retry:
+    needs: [plan, build, sign, verify-signed, publish]
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      needs.plan.result == 'success' && needs.plan.outputs.changed == 'true' &&
+      needs.publish.result != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 38
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm that GitHub never assigned the requested Mac
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_RUNNER: ${{ needs.plan.outputs.mac }}
+          RETRIES: ${{ inputs.retries || '0' }}
+        run: python3 scripts/capacity_retry.py
+      - name: Back off before switching Mac images
+        if: steps.check.outputs.runner != ''
+        run: sleep 1800
+      - name: Replan on a different standard runner if still current
+        if: steps.check.outputs.runner != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT_MAC: ${{ steps.check.outputs.runner }}
+          RETRY: ${{ steps.check.outputs.retry }}
+          FORCE: ${{ inputs.force && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/maintenance.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0].id')
+          if [[ "$latest" != "$GITHUB_RUN_ID" || "$head" != "$GITHUB_SHA" ]]; then
+            echo "A newer run or revision superseded this retry." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh workflow run maintenance.yml --ref main -f "mac=$NEXT_MAC" -f "retries=$RETRY" -f "force=$FORCE"
 
   attention:
     needs: [plan, build, sign, verify-signed, publish]

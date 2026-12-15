@@ -1,0 +1,64 @@
+"""Only retry an unassigned GitHub-hosted Mac job with a capacity annotation."""
+import json
+import os
+import subprocess
+
+MACS = ("macos-26", "macos-15")
+STAGES = ("build", "sign", "verify-signed", "publish")
+NO_HOST = "The job was not acquired by Runner of type hosted even after multiple attempts"
+CAPACITY = "Due to capacity constraints, jobs targeting macOS arm64 runners"
+MAX_RETRIES = 2
+
+
+def retryable(jobs, annotations, runner, retries):
+    if runner not in MACS or not 0 <= retries < MAX_RETRIES:
+        return None
+    stages = {job["name"]: job for job in jobs}
+    if stages.get("plan", {}).get("conclusion") != "success":
+        return None
+    for index, name in enumerate(STAGES):
+        job = stages.get(name, {})
+        if job.get("conclusion") == "success":
+            continue
+        if (job.get("conclusion") not in ("cancelled", "failure", "abandoned")
+                or job.get("runner_id") != 0 or job.get("runner_name")
+                or job.get("steps") != [] or job.get("labels") != [runner]):
+            return None
+        if any(stages.get(s, {}).get("conclusion") != "skipped" for s in STAGES[index + 1:]):
+            return None
+        notes = annotations(int(job["id"]))
+        errors = [a["message"] for a in notes if a.get("annotation_level") == "failure"]
+        if errors != [NO_HOST] or not any(a.get("message", "").startswith(CAPACITY) for a in notes):
+            return None
+        return name, MACS[1 - MACS.index(runner)]
+    return None
+
+
+def main():
+    repo = os.environ["GITHUB_REPOSITORY"]
+    run = int(os.environ["GITHUB_RUN_ID"])
+    attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
+    retries = int(os.getenv("RETRIES") or 0)
+    if attempt != 1 or retries >= MAX_RETRIES:
+        print("No automatic retry for a manual rerun or exhausted budget.")
+        return
+
+    def api(path):
+        return json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/{path}"]))
+
+    jobs = api(f"actions/runs/{run}/attempts/{attempt}/jobs?per_page=100")["jobs"]
+    result = retryable(jobs, lambda job: api(f"check-runs/{job}/annotations"),
+                       os.environ["MAC_RUNNER"], retries)
+    if not result:
+        print("No confirmed macOS allocation failure. Automatic retry skipped.")
+        return
+    name, runner = result
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        print(f"runner={runner}\nretry={retries + 1}", file=output)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+        print(f"GitHub could not assign a Mac for {name}. Retry {retries + 1} of "
+              f"{MAX_RETRIES} will request {runner} after 30 minutes if still current.", file=summary)
+
+
+if __name__ == "__main__":
+    main()
