@@ -12,8 +12,8 @@ on:
       mac:
         description: Standard Apple silicon runner
         type: choice
-        options: [macos-26, macos-15]
-        default: macos-26
+        options: [xcode-27, macos-26, macos-15]
+        default: xcode-27
       retries:
         description: Previous automatic retries for this update
         type: choice
@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      mac: ${{ inputs.mac == 'macos-15' && 'macos-15' || 'macos-26' }}
+      mac: ${{ inputs.mac == 'macos-15' && 'macos-15' || inputs.mac == 'macos-26' && 'macos-26' || 'xcode-27' }}
       changed: ${{ steps.plan.outputs.changed }}
       base: ${{ steps.plan.outputs.base }}
       candidate: ${{ steps.plan.outputs.candidate }}

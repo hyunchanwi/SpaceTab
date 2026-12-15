@@ -3,7 +3,7 @@ import json
 import os
 import subprocess
 
-MACS = ("macos-26", "macos-15")
+MACS = ("xcode-27", "macos-26", "macos-15")
 STAGES = ("build", "sign", "verify-signed", "publish")
 NO_HOST = "The job was not acquired by Runner of type hosted even after multiple attempts"
 CAPACITY = "Due to capacity constraints, jobs targeting macOS arm64 runners"
@@ -30,7 +30,7 @@ def retryable(jobs, annotations, runner, retries):
         errors = [a["message"] for a in notes if a.get("annotation_level") == "failure"]
         if errors != [NO_HOST] or not any(a.get("message", "").startswith(CAPACITY) for a in notes):
             return None
-        return name, MACS[1 - MACS.index(runner)]
+        return name, MACS[(MACS.index(runner) + 1) % len(MACS)]
     return None
 
 

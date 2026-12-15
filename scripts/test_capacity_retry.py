@@ -25,11 +25,16 @@ class RetryTests(unittest.TestCase):
             self.mark_unassigned(i)
             self.assertEqual(self.check(), (name, "macos-15"))
 
-    def test_switch_back_and_stop(self):
+    def test_rotate_and_stop(self):
         self.jobs[1]["labels"] = ["macos-15"]
-        self.assertEqual(self.check("macos-15", 1), ("build", "macos-26"))
+        self.assertEqual(self.check("macos-15", 1), ("build", "xcode-27"))
         self.assertIsNone(self.check("macos-15", 2))
+        self.jobs[1]["labels"] = ["xcode-27"]
+        self.assertEqual(self.check("xcode-27"), ("build", "macos-26"))
+        self.jobs[1]["labels"] = ["self-hosted"]
         self.assertIsNone(self.check("self-hosted"))
+        self.jobs[1]["labels"] = ["xcode-27-xlarge"]
+        self.assertIsNone(self.check("xcode-27-xlarge"))
 
     def test_no_retry_after_execution(self):
         for field, value in [("runner_id", 23), ("runner_name", "Mac"), ("steps", [{"name": "Verify"}])]:

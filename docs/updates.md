@@ -37,9 +37,9 @@ compatible framework requires waiting for upstream or a separate engine build.
 
 If GitHub reports both Mac capacity exhaustion and an unassigned host before the
 first step, the controller waits 30 minutes and dispatches a fresh plan on the
-other standard Apple silicon image (macos-26 or macos-15). There are at most two
+next free standard Apple silicon image (xcode-27, macos-26, macos-15, in rotation). There are at most two
 automatic retries per cycle. A newer main commit or maintenance run supersedes a
-pending retry. Both images can be affected by the same capacity shortage.
+pending retry. All three images can be affected by the same capacity shortage.
 A manual cancellation, an executed step, a failed test, or a signature error
 does not qualify. All release checks run again on the new candidate.
 
