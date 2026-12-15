@@ -9,7 +9,7 @@ SpaceTab uses two independent signatures:
 
 ## Pipeline
 
-1. **Planning** runs on a six-hour schedule. The controller reads the framework version, revision and digest from Cra's stable release and compares them with the named release asset. It does not run the remote script or merge the upstream application into SpaceTab. A build candidate pins the verified framework.
+1. **Planning** runs on a six-hour schedule. The controller reads the framework version and revision pinned by Cra's stable app release, then takes the SHA-256 digest from the matching GitHub asset. The framework tag itself may be marked as a prerelease. The digest checks the download against that asset and is not independent proof of upstream authorship. It does not run the remote script or merge the upstream application into SpaceTab. A build candidate pins the verified framework.
 2. **Test/build:** run native/model checks, build an ad-hoc intermediate artifact, and check isolated launch, quit and restore. This job has no publishing token or real app/update signing key. A separate test identity verifies code-signing and Keychain continuity.
 3. **Sign:** validate the artifact bundle identifier, version, feed URL, update key and ZIP paths. Import the pinned app-signing identity into a temporary Keychain. Sign nested code from the inside out, then verify strictly. The browser is never run in the signing job.
 4. **Notarize, when configured:** Developer ID mode additionally requires Apple notarization, ticket stapling and Gatekeeper assessment. Personal mode never claims notarization.
