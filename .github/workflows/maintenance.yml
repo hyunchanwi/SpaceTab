@@ -27,6 +27,7 @@ jobs:
       candidate: ${{ steps.plan.outputs.candidate }}
       version: ${{ steps.plan.outputs.version }}
       build: ${{ steps.plan.outputs.build }}
+      engineVersion: ${{ steps.plan.outputs.engineVersion }}
       engineBuildNeeded: ${{ steps.plan.outputs.engineBuildNeeded }}
       upstreamConflict: ${{ steps.plan.outputs.upstreamConflict }}
       latestStableChrome: ${{ steps.plan.outputs.latestStableChrome }}
@@ -144,6 +145,8 @@ jobs:
         run: bash scripts/verify-signed.sh "$RUNNER_TEMP/source"
 
   publish:
+    outputs:
+      signal: ${{ steps.notify.outcome }}
     needs: [plan, verify-signed]
     runs-on: macos-26
     timeout-minutes: 15
@@ -189,6 +192,7 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: gh release edit "v$VERSION" --draft=false --latest
       - name: Notify installed browsers of the published signed release
+        id: notify
         continue-on-error: true
         run: python3 scripts/notify_release.py
 
@@ -212,21 +216,45 @@ jobs:
           SIGN_RESULT: ${{ needs.sign.result }}
           VERIFY_RESULT: ${{ needs.verify-signed.result }}
           PUBLISH_RESULT: ${{ needs.publish.result }}
+          SIGNAL: ${{ needs.publish.outputs.signal }}
+          ENGINE: ${{ needs.plan.outputs.engineVersion }}
+          EXPECT_BUILD: ${{ needs.plan.outputs.changed }}
           ENGINE_WAITING: ${{ needs.plan.outputs.engineBuildNeeded }}
           UPSTREAM_CONFLICT: ${{ needs.plan.outputs.upstreamConflict }}
           CHROME_STABLE: ${{ needs.plan.outputs.latestStableChrome }}
           CHROME_EXTENDED: ${{ needs.plan.outputs.latestExtendedStableChrome }}
           RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          ISSUE=$(gh issue list --state open --search '"Maintenance needs attention" in:title' --json number --jq '.[0].number')
-          if [ "$PLAN_RESULT" != success ] || [ "$BUILD_RESULT" = failure ] || [ "$SIGN_RESULT" = failure ] || [ "$VERIFY_RESULT" = failure ] || [ "$PUBLISH_RESULT" = failure ] || [ "$ENGINE_WAITING" = true ] || [ "$UPSTREAM_CONFLICT" = true ]; then
-            printf '%s\n' "Automated maintenance requires attention." "" \
-              "Plan: $PLAN_RESULT; build: $BUILD_RESULT; sign: $SIGN_RESULT; signed-app verification: $VERIFY_RESULT; publish: $PUBLISH_RESULT." \
-              "Cra source merge needs review: ${UPSTREAM_CONFLICT:-unknown}." \
-              "Engine freshness review or a newer patched binary is required: ${ENGINE_WAITING:-unknown}." \
-              "Observed macOS Chrome versions: Stable ${CHROME_STABLE:-unavailable}, Extended Stable ${CHROME_EXTENDED:-unavailable}." \
-              "See release.json for the shipped CEF." "" "$RUN_URL" > "$RUNNER_TEMP/attention.md"
-            if [ -n "$ISSUE" ]; then gh issue edit "$ISSUE" --body-file "$RUNNER_TEMP/attention.md"; else gh issue create --title 'Maintenance needs attention' --body-file "$RUNNER_TEMP/attention.md"; fi
-          elif [ -n "$ISSUE" ]; then
+          set -euo pipefail
+          ISSUE=$(gh issue list --state open --author 'app/github-actions' --search '"Maintenance needs attention" in:title' --json number,title --jq 'map(select(.title=="Maintenance needs attention"))[0].number')
+          reason=""
+          if [[ "$PLAN_RESULT" != success ]]; then
+            reason="Engine check failed"
+          elif [[ "$EXPECT_BUILD" == true && "$PUBLISH_RESULT" != success ]]; then
+            reason="Expected release did not publish"
+          elif [[ "$PUBLISH_RESULT" == success && "$SIGNAL" != success ]]; then
+            reason="Published, but the update signal failed"
+          elif [[ "$ENGINE_WAITING" == true ]]; then
+            reason="Chrome is ahead or the current version could not be verified"
+          elif [[ "$UPSTREAM_CONFLICT" == true ]]; then
+            reason="Source merge needs review"
+          fi
+          {
+            echo "### ${reason:-Maintenance complete}"
+            echo "Candidate engine ${ENGINE:-unknown} · Chrome Stable ${CHROME_STABLE:-unknown} · Extended Stable ${CHROME_EXTENDED:-unknown}"
+            echo
+            echo "Plan $PLAN_RESULT / build $BUILD_RESULT / sign $SIGN_RESULT / signed verification $VERIFY_RESULT / publish $PUBLISH_RESULT / signal ${SIGNAL:-skipped}"
+            echo
+            echo "[Workflow run]($RUN_URL) · [Published releases](https://github.com/$GITHUB_REPOSITORY/releases)"
+          } | tee "$RUNNER_TEMP/attention.md" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$reason" ]]; then
+            echo "::error title=SpaceTab maintenance::$reason (engine ${ENGINE:-unknown}, Chrome ${CHROME_STABLE:-unknown})"
+            if [[ -n "$ISSUE" ]]; then
+              gh issue edit "$ISSUE" --body-file "$RUNNER_TEMP/attention.md"
+            else
+              gh issue create --title "Maintenance needs attention" --body-file "$RUNNER_TEMP/attention.md"
+            fi
+            exit 1
+          elif [[ -n "$ISSUE" ]]; then
             gh issue close "$ISSUE"
           fi

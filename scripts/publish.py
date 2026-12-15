@@ -129,6 +129,21 @@ def validate(archive, plan, allow_legacy_app_name=False):
                     "SUFeedURL": feed, "SUVerifyUpdateBeforeExtraction": True, "SURequireSignedFeed": True}
         if any(info.get(k) != v for k, v in expected.items()) or "LSEnvironment" in info or "CraGoogleAPIKey" in info:
             raise ValueError("Release identity/update trust configuration mismatch")
+        engine = plan.get("engine", {})
+        if engine.get("kind") == "chromium":
+            def checked(path):
+                entry = bundle.getinfo(app_root + "/Contents/" + path)
+                if entry.file_size > MAX_PLIST_BYTES or stat.S_ISLNK(entry.external_attr >> 16):
+                    raise ValueError("Invalid engine manifest")
+                return bundle.read(entry)
+            if json.loads(checked("Resources/engine.json")) != engine:
+                raise ValueError("Archive engine pin mismatch")
+            base = f'Frameworks/Cra Framework.framework/Versions/{engine["version"]}/'
+            actual = plistlib.loads(checked(base + "Resources/Info.plist"))
+            if actual.get("CFBundleShortVersionString") != engine["version"]:
+                raise ValueError("Archive Chromium version mismatch")
+            if bundle.getinfo(app_root + "/Contents/" + base + "Cra Framework").file_size < 1:
+                raise ValueError("Missing engine")
         return info
 
 
@@ -145,7 +160,7 @@ def write_feed(archive, plan, info, signature):
         ET.SubElement(item, "{" + SPARKLE + "}" + key).text = value
     notes = "Tested SpaceTab maintenance update."
     if engine := plan.get("engine"):
-        notes += f" Bundled CEF: {engine['version']}."
+        notes += f" Bundled browser engine: {engine['version']}."
     status = json.loads((archive.parent / "signing-status.json").read_text())
     if status["mode"] == "persistent-personal":
         notes += " Uses the same personal application signing identity across versions. Not Apple notarized. The first transition from an ad-hoc build may need Keychain approval."

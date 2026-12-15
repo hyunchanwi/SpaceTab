@@ -21,6 +21,27 @@ maintenance, publish = module("maintenance"), module("publish")
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_framework_pinned_by_stable_app(self):
+        recipe = 'ENGINE_VERSION="${ENGINE_VERSION:-159.0.8154.74}"\nENGINE_RELEASE="${ENGINE_RELEASE:-engine-${ENGINE_VERSION}-32}"'
+        tag = "engine-159.0.8154.74-32"
+        url = f"https://github.com/VictorKildahl/cra/releases/download/{tag}/cra_framework_arm64.tar.xz"
+        asset = dict(name="cra_framework_arm64.tar.xz", browser_download_url=url, digest="sha256:"+"a"*64)
+        release = dict(tag_name=tag, assets=[asset], prerelease=True)
+        current = dict(kind="chromium", version="159.0.8154.74", revision=31, url="previous", sha256="b"*64)
+        def choose(item=release, source=recipe, pin=current):
+            return maintenance.chromium_pin(source, pin, lambda name: {tag: item}[name])
+        expected = dict(current, url=url, sha256="a"*64, revision=32)
+        self.assertEqual(choose(), expected)
+        self.assertEqual(choose(pin=expected), expected)
+        for bad in [dict(release, draft=True), dict(release, assets=[]), dict(release, assets=[asset,asset]),
+                    dict(release, tag_name="different"),
+                    dict(release, assets=[dict(asset, digest=None)]),
+                    dict(release, assets=[dict(asset, browser_download_url=url+".other")])]:
+            with self.assertRaises(ValueError): choose(bad)
+        for bad in [dict(expected, sha256="c"*64), dict(expected, revision=33), dict(expected, version="160.0.0.1")]:
+            with self.assertRaises(ValueError): choose(pin=bad)
+        with self.assertRaises(ValueError): choose(source=recipe+chr(10)+recipe)
+
     def test_chrome_lead_is_reported_even_when_cef_has_not_caught_up(self):
         engine = "156.0.26+gabc+chromium-156.0.8078.88"
         current = {"versions": [{"version": "156.0.8078.88"}]}

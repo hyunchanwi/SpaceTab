@@ -14,18 +14,12 @@ print("Download **SpaceTab.zip**, unzip it, and move **SpaceTab.app** to Applica
 print("### In this release\n")
 if plan.get("upstreamConflict"):
     print("- The engine was checked and built against the existing SpaceTab source. New Cra source changes need a separate merge review.")
-print("- A new **Ice Blue** icon is the default for SpaceTab, including Finder and notification helpers.")
-print("- Settings → General → App Icon now offers **Ice Blue, Mint Orbit, Graphite and Portal**, plus custom images. Built-in choices stay selected after relaunch.")
-print("- Reveal the sidebar from the left edge while a video is in element fullscreen. Switching away clears the video's fullscreen state.")
-print("- **Ctrl+Tab** returns to recently selected tabs across spaces, with separate selection history for each window. Shared favorites appear once.")
-print("- Automatic **Picture in Picture** returns to its source tab, including either visible split pane. Late requests cannot reopen automatic PiP over the visible source.")
-print("- A combined native runtime check covers video fullscreen, real pointer hover, AppKit Ctrl+Tab input, PiP, split leave/return/expand and independent window history using an isolated local video.")
-print("- Existing profiles, Keychain identity and update verification keys are retained.")
-print("- Automated browser tests and isolated launch, quit and restore checks passed.")
-print("- Imported extension IDs are validated before filesystem access; release archives have stricter path, symlink and size checks.")
-print("- Disposable-key update tampering checks and real-browser isolation/TLS checks passed before publication.")
+if plan["engine"].get("kind") == "chromium":
+    print("- Uses the Apple silicon Chromium framework pinned by the stable upstream release.")
+    print("- Checks the engine archive digest and the version in the packaged application.")
+print("- Includes isolated launch, restore and media checks before publication.")
 print("- Update framework: Sparkle 2.10.1.")
-print(f"- Chromium/CEF: `{plan['engine']['version']}`.")
+print(f"- Browser engine: `{plan['engine']['version']}`.")
 if signing["mode"] == "persistent-personal":
     print("- Signed with a persistent personal certificate. This is **not Apple Developer ID signing or Apple notarization**.")
     print("- The first update from an older ad-hoc build may ask for approval to access **Workshop Storage** in your Mac Keychain. Later builds keep the same signing identity; password prompts are not an expected step for every update.")

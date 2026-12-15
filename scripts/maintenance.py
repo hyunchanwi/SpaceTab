@@ -127,6 +127,33 @@ def source_fingerprint(root):
     return hashlib.sha256("\0".join(sorted(code)).encode()).hexdigest()
 
 
+def chromium_pin(recipe, current, release_lookup):
+    """Use only the framework pinned by a published stable Cra app release."""
+    numbers = re.findall(r'^ENGINE_VERSION="\$\{ENGINE_VERSION:-([0-9]+(?:[.][0-9]+){3})\}"$', recipe, re.M)
+    builds = re.findall(r'^ENGINE_RELEASE="\$\{ENGINE_RELEASE:-engine-\$\{ENGINE_VERSION\}-([1-9][0-9]*)\}"$', recipe, re.M)
+    if len(numbers) != 1 or len(builds) != 1:
+        raise ValueError("Unexpected framework pin in the stable release")
+    number, rev = numbers[0], int(builds[0])
+    if (version(number), rev) < (version(current["version"]), current["revision"]):
+        raise ValueError("Framework downgrade blocked")
+    tag = f"engine-{number}-{rev}"
+    release = release_lookup(tag)
+    if release.get("draft") or release.get("tag_name") != tag:
+        raise ValueError("Unexpected framework release")
+    name = "cra_framework_arm64.tar.xz"
+    url = f'https://github.com/{CONFIG["upstreamRepository"]}/releases/download/{tag}/{name}'
+    assets = [x for x in release["assets"] if x["name"] == name]
+    if len(assets) != 1 or assets[0]["browser_download_url"] != url:
+        raise ValueError("Missing or ambiguous arm64 framework")
+    digest = assets[0].get("digest") or ""
+    if not re.fullmatch("sha256:[0-9a-f]{64}", digest):
+        raise ValueError("Expected GitHub SHA-256 digest")
+    pin = dict(kind="chromium", version=number, revision=rev, url=url, sha256=digest[7:])
+    if current["url"] == url and current != pin:
+        raise ValueError("Published framework changed without a new revision")
+    return pin
+
+
 def prepare(root, run, force):
     if not re.fullmatch(r"[0-9]+", run):
         raise ValueError("Invalid run number")
@@ -140,34 +167,48 @@ def prepare(root, run, force):
         raise ValueError("Unexpected upstream release tag")
     git(root, "fetch", f"https://github.com/{repo}.git", f"refs/tags/{tag}")
     upstream = git(root, "rev-parse", "FETCH_HEAD^{commit}").stdout.strip()
-    upstream_conflict = False
-    try:
-        merged = integrate(root, upstream)
-    except UpstreamMergeConflict:
-        # A compatible engine can still be tested against the current SpaceTab source.
-        # Keep the attempted upstream commit separate from the source actually shipped.
-        upstream_conflict = True
-        merged = False
-        previous_record = json.loads((root / "workshop/last-release.json").read_text())
-        upstream, attempted_upstream = previous_record["upstream"], upstream
-        if not re.fullmatch(r"[a-f0-9]{40}", upstream) or git(
-            root, "merge-base", "--is-ancestor", upstream, base, allow_failure=True
-        ).returncode:
-            raise RuntimeError("Last integrated upstream commit could not be verified")
-        print("Upstream source conflicts; continuing with the engine check on the current source.")
     current = json.loads((root / "workshop/engine.json").read_text())
-    script = (root / "scripts/fetch-cef.sh").read_text()
-    match = re.search(r'^CEF_VERSION="\$\{CEF_VERSION:-([^}]+)\}"', script, re.M)
-    if not match:
-        raise ValueError("Upstream engine recipe changed; manual integration required")
-    stable = [v["cef_version"] for v in get_json("https://cef-builds.spotifycdn.com/index.json")["macosarm64"]["versions"] if v["channel"] == "stable"]
-    latest = max(stable, key=version)
-    releases = get_json(f"https://api.github.com/repos/{repo}/releases?per_page=100")
-    engine = choose_engine(current, [match[1], *stable], releases)
-    latest_chrome, waiting = engine_freshness(engine["version"], latest, mac_chrome_versions("stable"))
-    extended_chrome = latest_chrome_version(mac_chrome_versions("extended"))
-    engine_chromium = engine["version"].split("+chromium-", 1)[1]
-    waiting = waiting or extended_chrome is None or version(extended_chrome) > version(engine_chromium)
+    if current.get("kind") == "chromium":
+        # Keep SpaceTab's host private and independent. Never execute the remote recipe.
+        if release.get("draft") or release.get("prerelease"):
+            raise ValueError("Stable application release required")
+        recipe = git(root, "show", f"{upstream}:scripts/fetch-engine.sh").stdout
+        engine = chromium_pin(recipe, current, lambda name: get_json(
+            f"https://api.github.com/repos/{repo}/releases/tags/{name}"))
+        latest = engine["version"]
+        upstream_conflict = merged = False
+        latest_chrome = latest_chrome_version(mac_chrome_versions("stable"))
+        extended_chrome = latest_chrome_version(mac_chrome_versions("extended"))
+        waiting = any(not v or version(v) > version(latest) for v in (latest_chrome, extended_chrome))
+    else:
+        upstream_conflict = False
+        try:
+            merged = integrate(root, upstream)
+        except UpstreamMergeConflict:
+            # A compatible engine can still be tested against the current SpaceTab source.
+            # Keep the attempted upstream commit separate from the source actually shipped.
+            upstream_conflict = True
+            merged = False
+            previous_record = json.loads((root / "workshop/last-release.json").read_text())
+            upstream, attempted_upstream = previous_record["upstream"], upstream
+            if not re.fullmatch(r"[a-f0-9]{40}", upstream) or git(
+                root, "merge-base", "--is-ancestor", upstream, base, allow_failure=True
+            ).returncode:
+                raise RuntimeError("Last integrated upstream commit could not be verified")
+            print("Upstream source conflicts; continuing with the engine check on the current source.")
+        current = json.loads((root / "workshop/engine.json").read_text())
+        script = (root / "scripts/fetch-cef.sh").read_text()
+        match = re.search(r'^CEF_VERSION="\$\{CEF_VERSION:-([^}]+)\}"', script, re.M)
+        if not match:
+            raise ValueError("Upstream engine recipe changed; manual integration required")
+        stable = [v["cef_version"] for v in get_json("https://cef-builds.spotifycdn.com/index.json")["macosarm64"]["versions"] if v["channel"] == "stable"]
+        latest = max(stable, key=version)
+        releases = get_json(f"https://api.github.com/repos/{repo}/releases?per_page=100")
+        engine = choose_engine(current, [match[1], *stable], releases)
+        latest_chrome, waiting = engine_freshness(engine["version"], latest, mac_chrome_versions("stable"))
+        extended_chrome = latest_chrome_version(mac_chrome_versions("extended"))
+        engine_chromium = engine["version"].split("+chromium-", 1)[1]
+        waiting = waiting or extended_chrome is None or version(extended_chrome) > version(engine_chromium)
     (root / "workshop/engine.json").write_text(json.dumps(engine, indent=2) + "\n")
     git(root, "add", "workshop/engine.json")
     fingerprint = source_fingerprint(root)
@@ -190,11 +231,17 @@ def prepare(root, run, force):
             "signingPolicy": signing_policy,
             "version": "1.0." + run, "build": datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d%H%M%S"),
             "branch": "maintenance/candidate-" + run}
+    if engine.get("kind") == "chromium":
+        # Keep the engine source separate from the last integrated source commit.
+        plan["engineSource"] = upstream
+        plan["upstream"] = previous["upstream"]
     if upstream_conflict:
         plan["attemptedUpstream"] = attempted_upstream
     if plan["changed"]:
         (root / "workshop/engine.json").write_text(json.dumps(engine, indent=2) + "\n")
         state = {k: plan[k] for k in ["upstream", "engine", "version", "build", "sourceFingerprint", "signingPolicy"]}
+        if "engineSource" in plan:
+            state["engineSource"] = plan["engineSource"]
         (root / "workshop/last-release.json").write_text(json.dumps(state, indent=2) + "\n")
         git(root, "add", "workshop")
         git(root, "commit", "--allow-empty", "-m", "Prepare SpaceTab " + plan["version"])
@@ -216,6 +263,7 @@ def main():
         with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
             for key in ["changed", "base", "candidate", "branch", "version", "build", "engineBuildNeeded", "upstreamConflict"]:
                 stream.write(f"{key}={str(plan.get(key, '')).lower() if isinstance(plan.get(key), bool) else plan.get(key, '')}\n")
+            stream.write(f"engineVersion={plan['engine']['version']}\n")
             for key in ["latestStableChrome", "latestExtendedStableChrome"]:
                 stream.write(f"{key}={plan[key] or ''}\n")
     print("Maintenance plan prepared; source content remains private.")
