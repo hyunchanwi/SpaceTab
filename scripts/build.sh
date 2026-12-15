@@ -15,17 +15,41 @@ groups = [line[4:] for line in lines if line.startswith('==> ')][:99]
 for number, name in enumerate(groups, 1):
     if 'Failed: ' + name in lines:
         print('Browser check group failed:', number)
-if 'unable to type-check' in '\n'.join(lines):
-    print('Compiler type checking exceeded its budget.')
+# No private compiler messages, identifiers or source paths go into Actions.
+text = '\n'.join(lines).lower()
+for marker in ('unable to type-check', 'invalid manifest', 'no such file', 'not found',
+               'permission denied', 'no space left', 'curl:', 'checksum did not match',
+               'invalid redeclaration', 'ambiguous', 'cannot convert', 'cannot infer',
+               'no such module', 'unavailable', 'unrecognized', 'undefined symbols',
+               'unknown argument', 'invalid argument', 'no member', 'is only available',
+               'missing required', 'unsupported', 'requires a minimum', 'fatal error:',
+               'could not find', 'cannot find', 'error: emit-module', 'not a valid',
+               'does not exist', 'not supported', 'invalid version', 'not permitted',
+               'no matching', 'unexpectedly', 'not a member', 'linker command failed',
+               'could not build', 'returned error', 'operation timed out', 'signal 9',
+               'sparkle ready', 'building for production', 'build complete'):
+    if marker in text:
+        print('Build diagnostic:', marker)
+for line in lines:
+    m = re.fullmatch(r'Stage failure ([a-z0-9.-]+\.sh):(\d{1,4}) code=(\d{1,3})', line)
+    if m:
+        print('Build step:', hashlib.sha256(m[1].encode()).hexdigest()[:12], int(m[2]), int(m[3]))
 seen = set()
 for line in lines:
-    match = re.search(r'([A-Za-z0-9_+.-]+\.swift):(\d+):', line)
+    match = re.search(r'([A-Za-z0-9_+.-]+\.(?:swift|mm|m|h|sh|py)):(\d+):', line)
     if match and any(word in line for word in ['error:', 'Expectation failed', 'recorded an issue']):
         seen.add((hashlib.sha256(match[1].encode()).hexdigest()[:12], int(match[2])))
 for fingerprint, number in sorted(seen)[:20]:
     print('Browser failure location fingerprint:', fingerprint, 'line:', number)
 PY
 }
+echo 'Building the release application before the full test suite.'
+if ! CRA_WORKSHOP_RELEASE=1 CRA_VERSION="$VERSION" CRA_BUILD="$BUILD" bash scripts/build-workshop.sh release > "$LOG" 2>&1; then
+  echo 'Release build failed. No update will be published.'
+  report_locations
+  exit 1
+fi
+codesign --verify --deep --strict 'build/SpaceTab.app'
 echo 'Running browser model, native harness and migration checks.'
 if ! bash scripts/test.sh > "$LOG" 2>&1; then
   echo 'Browser tests failed. No source text or diagnostic archive is published.'
@@ -33,13 +57,6 @@ if ! bash scripts/test.sh > "$LOG" 2>&1; then
   exit 1
 fi
 python3 Tests/workshop-storage-name-tests.py > "$LOG" 2>&1
-echo 'All browser tests passed. Building the release application.'
-if ! CRA_WORKSHOP_RELEASE=1 CRA_VERSION="$VERSION" CRA_BUILD="$BUILD" bash scripts/build-workshop.sh release > "$LOG" 2>&1; then
-  echo 'Release build failed. No update will be published.'
-  report_locations
-  exit 1
-fi
-codesign --verify --deep --strict 'build/SpaceTab.app'
 echo 'Checking signed-update tampering with disposable keys.'
 if ! python3 Tests/update-signature-security.py > "$LOG" 2>&1; then
   echo 'Update signature security checks failed. No update will be published.'; exit 1
