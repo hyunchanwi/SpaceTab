@@ -1,7 +1,7 @@
 name: Maintenance delay check
 on:
   schedule:
-    - cron: '43 */3 * * *'
+    - cron: '47 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -14,8 +14,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  recovery:
+    if: github.ref == 'refs/heads/main' && github.repository == 'hyunchanwi/SpaceTab'
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test_recover_schedule.py
+      - name: Request a normal check after a missed interval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          python3 scripts/recover_schedule.py --apply | tee -a "$GITHUB_STEP_SUMMARY"
   watch:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.repository == 'hyunchanwi/SpaceTab'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

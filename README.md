@@ -137,8 +137,9 @@ framework may still be pending. Check the [maintenance issue list](../../issues)
 the published release metadata before relying on a particular patch level. A release
 can pass verification while the version gap still triggers an alert.
 
-A separate Linux job reports long queues or missing scheduled checks. Both jobs depend
-on GitHub Actions. If schedules are disabled, the monitor stops too.
+An hourly Linux job requests a regular check after a missed interval and reports
+long queues or missing schedules. GitHub may delay both jobs. The maintainer can
+also check for missed runs independently. Disabled workflows require manual recovery.
 
 Application code signing and Sparkle's update signatures are separate checks. Builds run
 without application/update signing credentials; a separate publishing job signs artifacts

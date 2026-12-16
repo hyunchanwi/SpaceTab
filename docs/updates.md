@@ -43,11 +43,19 @@ pending retry. All three images can be affected by the same capacity shortage.
 A manual cancellation, an executed step, a failed test, or a signature error
 does not qualify. All release checks run again on the new candidate.
 
-An independent Linux job checks every three hours. It opens a delay issue for any
-maintenance run pending over two hours or a gap of over twelve hours without a
-scheduled run. A manual run cannot mask missing schedules. The issue closes after
-recovery. Both workflows depend on GitHub scheduling and can be delayed together.
-GitHub notification settings determine who receives alerts.
+An hourly Linux workflow checks for missed runs. After 6 hours and 30 minutes
+without a scheduled or dispatched check on main, it checks the queue again and
+requests a regular maintenance run. Any pending run blocks recovery. The normal
+build, verification and signing rules still apply. A separate job reports a run
+pending for over two hours or a gap of over twelve hours without a native
+scheduled run. A dispatched check cannot hide a missing schedule.
+
+GitHub can delay both workflows. A maintainer can also run
+`python3 scripts/recover_schedule.py --local` on macOS to check the public
+workflow history using an existing GitHub CLI login. With `--apply` the fallback
+requests an ordinary check after 7 hours and 30 minutes. This optional check
+requires an awake, connected Mac and an active GitHub workflow. It does not
+run on users' devices as part of the browser.
 
 ## Release events
 
