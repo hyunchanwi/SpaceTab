@@ -58,6 +58,8 @@ import pathlib, re, sys
 log = pathlib.Path(sys.argv[1]).read_text(errors='replace').lower()
 for phase, code in re.findall(r"smoke: fail: launch ([123]) .*?starting status=([0-9]{1,3})", log):
     print("Launch phase and exit code:", int(phase), int(code))
+for code in re.findall(r"storage reference status (-?\d{1,6})\b", log):
+    print("Keychain reference OSStatus:", int(code))
 for marker in ('the app exited while starting', 'not ready after 60 s',
                'the app died before quitting', 'the window moved or resized',
                'library not loaded', 'symbol not found', 'dyld[', 'crash reports',
