@@ -49,6 +49,13 @@ PY
   done
   exit "$scenario_status"
 fi
+if [[ "${WORKSHOP_ALLOW_LEGACY_APP_NAME:-0}" != 1 ]]; then
+  if ! (cd "$SOURCE" && python3 Tests/keychain-upgrade.py "$APP") > "$LOG" 2>&1; then
+    echo 'Signed app failed unattended upgrade verification. Publication stopped.'
+    exit 1
+  fi
+  echo 'Signed upgrade passed. A local test cookie and Safe Browsing test key survived two unattended launches.'
+fi
 if ! (cd "$SOURCE" && bash Tests/smoke-launch.sh "$APP") > "$LOG" 2>&1; then
   echo 'Final signed app launch/restore check failed; no update will be published.'
   exit 1
