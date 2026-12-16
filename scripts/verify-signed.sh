@@ -49,13 +49,29 @@ PY
   done
   exit "$scenario_status"
 fi
-if [[ "${WORKSHOP_ALLOW_LEGACY_APP_NAME:-0}" != 1 ]]; then
-  if ! (cd "$SOURCE" && python3 Tests/keychain-upgrade.py "$APP") > "$LOG" 2>&1; then
-    echo 'Signed app failed unattended upgrade verification. Publication stopped.'
+if [[ "${WORKSHOP_ALLOW_LEGACY_APP_NAME:-0}" != 1 || "${SPACETAB_KEYCHAIN_TEST:-}" != "" ]]; then
+  # A personal signature can require interactive authorization after code changes.
+  # Maintain a separate, strict cross-version test for unattended eligibility.
+  check="${SPACETAB_KEYCHAIN_TEST:-release}"
+  if [[ "$check" == release ]]; then
+    check=upgrade
+    if [[ "$(python3 -c 'import json; print(json.load(open("signing.json"))["mode"])')" == persistent-personal ]]; then
+      check=restart
+    fi
+  fi
+  case "$check" in
+    restart) args=("$APP" --same-build) ;;
+    upgrade) args=("$APP") ;;
+    *) exit 2 ;;
+  esac
+  echo "Signed Keychain test: $check"
+  if ! (cd "$SOURCE" && python3 Tests/keychain-upgrade.py "${args[@]}") > "$LOG" 2>&1; then
+    echo "Signed app failed Keychain $check verification."
     python3 - "$LOG" <<'PY'
 import pathlib, sys
 log = pathlib.Path(sys.argv[1]).read_text(errors="replace")
-for marker in ("unattended seed", "unattended upgrade", "unattended restart",
+for marker in ("unattended seed", "unattended upgrade", "unattended restart", "unattended relaunch",
+               "Automatic installation must be disabled",
                "Saved cookie did not survive", "Baseline did not prepare", "Unexpected baseline",
                "Requires a disposable hosted runner", "CalledProcessError", "TimeoutExpired",
                "FileNotFoundError", "did not exit cleanly", "curl:"):
@@ -64,7 +80,10 @@ for marker in ("unattended seed", "unattended upgrade", "unattended restart",
 PY
     exit 1
   fi
-  echo 'Signed upgrade passed. A local test cookie and Safe Browsing test key survived two unattended launches.'
+  echo "Signed $check passed. A local cookie and Safe Browsing test key survived two launches."
+  if [[ "$check" == restart ]]; then
+    echo '::notice::Manual installation by default. This does not certify unattended upgrades.'
+  fi
 fi
 if ! (cd "$SOURCE" && bash Tests/smoke-launch.sh "$APP") > "$LOG" 2>&1; then
   echo 'Final signed app launch/restore check failed; no update will be published.'
