@@ -54,13 +54,19 @@ echo 'Checking launch, clean quit and restored state on an isolated profile.'
 if ! bash Tests/smoke-launch.sh 'build/SpaceTab.app' > "$LOG" 2>&1; then
   echo 'Isolated launch/restore check failed. No update will be published.'
   python3 - "$LOG" <<'PY'
-import pathlib, sys
+import pathlib, re, sys
 log = pathlib.Path(sys.argv[1]).read_text(errors='replace').lower()
+for phase, code in re.findall(r"smoke: fail: launch ([123]) .*?starting status=([0-9]{1,3})", log):
+    print("Launch phase and exit code:", int(phase), int(code))
 for marker in ('the app exited while starting', 'not ready after 60 s',
                'the app died before quitting', 'the window moved or resized',
                'library not loaded', 'symbol not found', 'dyld[', 'crash reports',
                'still running', 'keychain item failed', 'no browser window',
-               'operation not permitted', 'error:'):
+               'operation not permitted', 'error:', 'fatal error', 'precondition failed',
+               'assertion failed', 'unexpectedly found nil', 'could not cast', 'abort trap',
+               'segmentation fault', 'singleton', 'uncaught exception', 'is running',
+               'application launch failed', 'trace/bpt trap', 'duplicate keys',
+               'keychain', 'check failed:', 'profile appears to be in use'):
     if marker in log:
         print('Launch diagnostic:', marker)
 PY
