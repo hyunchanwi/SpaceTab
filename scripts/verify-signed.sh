@@ -52,6 +52,16 @@ fi
 if [[ "${WORKSHOP_ALLOW_LEGACY_APP_NAME:-0}" != 1 ]]; then
   if ! (cd "$SOURCE" && python3 Tests/keychain-upgrade.py "$APP") > "$LOG" 2>&1; then
     echo 'Signed app failed unattended upgrade verification. Publication stopped.'
+    python3 - "$LOG" <<'PY'
+import pathlib, sys
+log = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+for marker in ("unattended seed", "unattended upgrade", "unattended restart",
+               "Saved cookie did not survive", "Baseline did not prepare", "Unexpected baseline",
+               "Requires a disposable hosted runner", "CalledProcessError", "TimeoutExpired",
+               "FileNotFoundError", "did not exit cleanly", "curl:"):
+    if marker in log:
+        print("Upgrade diagnostic:", marker)
+PY
     exit 1
   fi
   echo 'Signed upgrade passed. A local test cookie and Safe Browsing test key survived two unattended launches.'

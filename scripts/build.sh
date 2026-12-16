@@ -50,6 +50,22 @@ if ! CRA_WORKSHOP_RELEASE=1 CRA_VERSION="$VERSION" CRA_BUILD="$BUILD" bash scrip
   exit 1
 fi
 codesign --verify --deep --strict 'build/SpaceTab.app'
+echo 'Checking launch, clean quit and restored state on an isolated profile.'
+if ! bash Tests/smoke-launch.sh 'build/SpaceTab.app' > "$LOG" 2>&1; then
+  echo 'Isolated launch/restore check failed. No update will be published.'
+  python3 - "$LOG" <<'PY'
+import pathlib, sys
+log = pathlib.Path(sys.argv[1]).read_text(errors='replace').lower()
+for marker in ('the app exited while starting', 'not ready after 60 s',
+               'the app died before quitting', 'the window moved or resized',
+               'library not loaded', 'symbol not found', 'dyld[', 'crash reports',
+               'still running', 'keychain item failed', 'no browser window',
+               'operation not permitted', 'error:'):
+    if marker in log:
+        print('Launch diagnostic:', marker)
+PY
+  exit 1
+fi
 echo 'Running browser model, native harness and migration checks.'
 if ! bash scripts/test.sh > "$LOG" 2>&1; then
   echo 'Browser tests failed. No source text or diagnostic archive is published.'
@@ -60,10 +76,6 @@ python3 Tests/workshop-storage-name-tests.py > "$LOG" 2>&1
 echo 'Checking signed-update tampering with disposable keys.'
 if ! python3 Tests/update-signature-security.py > "$LOG" 2>&1; then
   echo 'Update signature security checks failed. No update will be published.'; exit 1
-fi
-echo 'Checking launch, clean quit and restored state on an isolated profile.'
-if ! bash Tests/smoke-launch.sh 'build/SpaceTab.app' > "$LOG" 2>&1; then
-  echo 'Isolated launch/restore check failed. No update will be published.'; exit 1
 fi
 mkdir -p "$ROOT/dist"
 ditto -c -k --keepParent 'build/SpaceTab.app' "$ROOT/dist/Arc-Workshop.zip"
