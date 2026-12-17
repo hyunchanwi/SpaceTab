@@ -104,6 +104,7 @@ PY
 fi
 if ! (cd "$SOURCE" && bash Tests/smoke-launch.sh "$APP") > "$LOG" 2>&1; then
   echo 'Final signed app launch/restore check failed; no update will be published.'
+  python3 scripts/launch_diagnostics.py "$LOG"
   exit 1
 fi
 echo 'Final signed app launched, quit and restored state on an isolated profile.'
