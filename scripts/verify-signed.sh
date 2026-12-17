@@ -27,6 +27,13 @@ APP="$STAGE/$(cat "$STAGE/app-root")"
 codesign --verify --deep --strict "$APP"
 CERT_SHA1=$(openssl x509 -inform DER -in signing/app-signing.cer -noout -fingerprint -sha1 | cut -d= -f2 | tr -d ':')
 codesign --verify -R "=certificate leaf = H\"$CERT_SHA1\"" "$APP"
+if [ "${WORKSHOP_ALLOW_LEGACY_APP_NAME:-0}" != 1 ]; then
+  if ! xcrun swift "$SOURCE/Tests/VerifySpaceTabNames.swift" "$APP" > "$LOG" 2>&1; then
+    echo 'Signed app display name check failed.'
+    exit 1
+  fi
+  echo 'Signed app, localized notification helpers and Dock display names verified.'
+fi
 if [ "${WORKSHOP_VERIFY_ARC_WORKFLOWS:-0}" = 1 ]; then
   [ "${GITHUB_ACTIONS:-}" = true ]
   scenario_status=0
