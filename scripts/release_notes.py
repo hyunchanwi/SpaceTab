@@ -22,7 +22,7 @@ print("- Update framework: Sparkle 2.10.1.")
 print(f"- Browser engine: `{plan['engine']['version']}`.")
 if signing["mode"] == "persistent-personal":
     print("- Signed with a persistent personal certificate. This is **not Apple Developer ID signing or Apple notarization**.")
-    print("- The first update from an older ad-hoc build may ask for approval to access **Workshop Storage** in your Mac Keychain. Later builds keep the same signing identity; password prompts are not an expected step for every update.")
+    print("- macOS may request Keychain access again after each update, even with the same certificate. Browser storage and the optional Safe Browsing key can prompt separately. Enter your Mac password only in a macOS dialog.")
 else:
     print("- Signed with Developer ID and notarized by Apple.")
 if plan.get("engineBuildNeeded"):

@@ -64,6 +64,11 @@ if [[ "${WORKSHOP_ALLOW_LEGACY_APP_NAME:-0}" != 1 || "${SPACETAB_KEYCHAIN_TEST:-
     upgrade) args=("$APP") ;;
     *) exit 2 ;;
   esac
+  # The baseline stays pinned inside the fixture. Only the candidate may use
+  # the reviewed current certificate, already verified against signing.json.
+  if [[ "$check" == upgrade ]]; then
+    args+=(--candidate-cert "$CERT_SHA1")
+  fi
   echo "Signed Keychain test: $check"
   if ! (cd "$SOURCE" && python3 Tests/keychain-upgrade.py "${args[@]}") > "$LOG" 2>&1; then
     echo "Signed app failed Keychain $check verification."
@@ -71,7 +76,8 @@ if [[ "${WORKSHOP_ALLOW_LEGACY_APP_NAME:-0}" != 1 || "${SPACETAB_KEYCHAIN_TEST:-
 import pathlib, sys
 log = pathlib.Path(sys.argv[1]).read_text(errors="replace")
 for marker in ("unattended seed", "unattended upgrade", "unattended restart", "unattended relaunch",
-               "Automatic installation must be disabled",
+               "Automatic installation must be disabled", "at startup (", "at cookie probe (", "at key check (",
+               "(timeout)", "(exit)",
                "Saved cookie did not survive", "Baseline did not prepare", "Unexpected baseline",
                "Requires a disposable hosted runner", "CalledProcessError", "TimeoutExpired",
                "FileNotFoundError", "did not exit cleanly", "curl:"):

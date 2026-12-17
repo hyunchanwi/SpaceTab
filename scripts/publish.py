@@ -163,7 +163,7 @@ def write_feed(archive, plan, info, signature):
         notes += f" Bundled browser engine: {engine['version']}."
     status = json.loads((archive.parent / "signing-status.json").read_text())
     if status["mode"] == "persistent-personal":
-        notes += " Uses the same personal application signing identity across versions. Not Apple notarized. The first transition from an ad-hoc build may need Keychain approval."
+        notes += " Personal signature without Apple notarization. After an update, macOS may request access to browser storage and the optional Safe Browsing key separately, even after Always Allow."
     else:
         notes += " Developer ID signed and Apple notarized."
     if plan.get("engineBuildNeeded"):

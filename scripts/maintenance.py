@@ -21,7 +21,7 @@ class UpstreamMergeConflict(RuntimeError):
 
 
 def get_json(url):
-    headers = {"User-Agent": "Arc-Workshop-Maintenance", "Accept": "application/json"}
+    headers = {"User-Agent": "SpaceTab-Maintenance", "Accept": "application/json"}
     if url.startswith("https://api.github.com/") and os.environ.get("GH_TOKEN"):
         headers["Authorization"] = "Bearer " + os.environ["GH_TOKEN"]
     with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=90) as response:
