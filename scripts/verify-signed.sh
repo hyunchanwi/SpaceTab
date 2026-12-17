@@ -81,11 +81,13 @@ if [[ "${WORKSHOP_ALLOW_LEGACY_APP_NAME:-0}" != 1 || "${SPACETAB_KEYCHAIN_TEST:-
   if ! (cd "$SOURCE" && python3 Tests/keychain-upgrade.py "${args[@]}") > "$LOG" 2>&1; then
     echo "Signed app failed Keychain $check verification."
     python3 - "$LOG" <<'PY'
-import pathlib, sys
+import pathlib, re, sys
 log = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+for code in re.findall(r"^Keychain fixture exit status=(-?[0-9]{1,3})$", log, re.M):
+    print("Keychain fixture exit status:", int(code))
 for marker in ("unattended seed", "unattended upgrade", "unattended restart", "unattended relaunch",
                "Automatic installation must be disabled", "at startup (", "at cookie probe (", "at key check (",
-               "(timeout)", "(exit)",
+               "(timeout)", "(exit)", "fixture shutdown timed out",
                "Saved cookie did not survive", "Baseline did not prepare", "Unexpected baseline",
                "Requires a disposable hosted runner", "CalledProcessError", "TimeoutExpired",
                "FileNotFoundError", "did not exit cleanly", "curl:"):
