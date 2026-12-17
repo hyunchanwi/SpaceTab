@@ -39,6 +39,11 @@ jobs:
       candidate: ${{ steps.plan.outputs.candidate }}
       version: ${{ steps.plan.outputs.version }}
       build: ${{ steps.plan.outputs.build }}
+      earlyChrome: ${{ steps.plan.outputs.earlyChrome }}
+      securityChrome: ${{ steps.plan.outputs.securityChrome }}
+      engineChannel: ${{ steps.plan.outputs.engineChannel }}
+      standaloneEngine: ${{ steps.plan.outputs.standaloneEngine }}
+      engineWarnings: ${{ steps.plan.outputs.engineWarnings }}
       engineVersion: ${{ steps.plan.outputs.engineVersion }}
       engineBuildNeeded: ${{ steps.plan.outputs.engineBuildNeeded }}
       upstreamConflict: ${{ steps.plan.outputs.upstreamConflict }}
@@ -52,6 +57,7 @@ jobs:
         run: |
           python3 scripts/test_capacity_retry.py
           python3 scripts/test_maintenance.py
+          python3 scripts/test_engine_watch.py
           python3 scripts/test_signing.py
           python3 scripts/test_archive_security.py
           python3 scripts/test_notify_release.py
@@ -278,6 +284,11 @@ jobs:
           EXPECT_BUILD: ${{ needs.plan.outputs.changed }}
           ENGINE_WAITING: ${{ needs.plan.outputs.engineBuildNeeded }}
           UPSTREAM_CONFLICT: ${{ needs.plan.outputs.upstreamConflict }}
+          EARLY_CHROME: ${{ needs.plan.outputs.earlyChrome }}
+          SECURITY_CHROME: ${{ needs.plan.outputs.securityChrome }}
+          ENGINE_CHANNEL: ${{ needs.plan.outputs.engineChannel }}
+          STANDALONE_ENGINE: ${{ needs.plan.outputs.standaloneEngine }}
+          ENGINE_WARNINGS: ${{ needs.plan.outputs.engineWarnings }}
           CHROME_STABLE: ${{ needs.plan.outputs.latestStableChrome }}
           CHROME_EXTENDED: ${{ needs.plan.outputs.latestExtendedStableChrome }}
           RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -291,14 +302,18 @@ jobs:
             reason="Expected release did not publish"
           elif [[ "$PUBLISH_RESULT" == success && "$SIGNAL" != success ]]; then
             reason="Published, but the update signal failed"
+          elif [[ -n "$ENGINE_WARNINGS" ]]; then
+            reason="Engine source or Chrome release metadata needs verification"
           elif [[ "$ENGINE_WAITING" == true ]]; then
-            reason="Chrome is ahead or the current version could not be verified"
+            reason="A broad Chrome rollout or published security update is ahead of the engine"
           elif [[ "$UPSTREAM_CONFLICT" == true ]]; then
             reason="Source merge needs review"
           fi
           {
             echo "### ${reason:-Maintenance complete}"
             echo "Candidate engine ${ENGINE:-unknown} · Chrome Stable ${CHROME_STABLE:-unknown} · Extended Stable ${CHROME_EXTENDED:-unknown}"
+            echo
+            echo "Engine selection ${ENGINE_CHANNEL:-legacy} · upstream engine ${STANDALONE_ENGINE:-unknown} · security bulletin ${SECURITY_CHROME:-unknown} · limited rollout ${EARLY_CHROME:-none} · lookup warnings ${ENGINE_WARNINGS:-none}"
             echo
             echo "Plan $PLAN_RESULT / build $BUILD_RESULT / sign $SIGN_RESULT / signed verification $VERIFY_RESULT / publish $PUBLISH_RESULT / signal ${SIGNAL:-skipped}"
             echo

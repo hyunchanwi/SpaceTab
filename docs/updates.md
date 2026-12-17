@@ -9,7 +9,7 @@ SpaceTab uses two independent signatures:
 
 ## Pipeline
 
-1. **Planning** runs on a six-hour schedule. The controller reads the framework version and revision pinned by Cra's stable app release, then takes the SHA-256 digest from the matching GitHub asset. The framework tag itself may be marked as a prerelease. The digest checks the download against that asset and is not independent proof of upstream authorship. It does not run the remote script or merge the upstream application into SpaceTab. A build candidate pins the verified framework.
+1. **Planning** runs roughly every six hours. Each check resolves Cra's stable release and main branch to commits, reads the two engine pins as plain text, and verifies the arm64 asset URL and SHA-256 metadata. The engine tag can be marked as a prerelease. The digest binds the download to that asset. It cannot independently establish authorship. The controller never executes the upstream build script or merges upstream app code.
 2. **Test/build:** run native/model checks, build an ad-hoc intermediate artifact, and check isolated launch, quit and restore. This job has no publishing token or real app/update signing key. A separate test identity verifies code-signing and Keychain continuity.
 3. **Sign:** validate the artifact bundle identifier, version, feed URL, update key and ZIP paths. Import the pinned app-signing identity into a temporary Keychain. Sign nested code from the inside out, then verify strictly. The browser is never run in the signing job.
 4. **Notarize, when configured:** Developer ID mode additionally requires Apple notarization, ticket stapling and Gatekeeper assessment. Personal mode never claims notarization.
@@ -26,14 +26,23 @@ and feeds. Signing imports the persistent identity only after bounded ZIP valida
 extraction and native-binary inspection. External tools do not inherit Actions credentials.
 Release entitlements retain Chromium's JIT requirements but disable DYLD environment injection.
 
-The build checks the downloaded SHA-256. The archive check compares the bundled engine
-manifest and framework version with the candidate. The workflow compares this version
-with Google's macOS Chrome Stable and Extended Stable history. The comparison detects
-version lag. It cannot prove that every security fix is present.
+The build checks the downloaded SHA-256. Archive checks compare the packaged
+engine manifest and framework version with the plan. The controller compares
+[active Mac releases](https://developer.chrome.com/docs/web-platform/versionhistory/reference)
+against the [Chrome desktop security bulletins](https://chromereleases.googleblog.com/).
+The 10% rollout threshold is a SpaceTab policy. Ended and zero-share rows are
+ignored. Smaller active rollouts are informational. A regular Mac desktop post
+with CVEs can trigger action even below this threshold.
 
-If Chrome is ahead or its version lookup fails, the attention job flags the run even
-when publication succeeded. Check the publish and signal steps separately. A missing
-compatible framework requires waiting for upstream or a separate engine build.
+The main branch can supply a newer Chromium build before a stable Cra release
+when both histories can be read and the build matches the newest security
+version explicitly listed for Mac. An extra framework revision alone does not
+qualify through this path. Stable updates remain eligible through their original
+path. A lagging stable pin cannot undo a newer verified engine. A backport
+outside these rules needs manual review. No version check proves coverage of
+every fix. Incomplete metadata or an outstanding gap is reported separately
+from the publication result. A missing compatible framework still requires
+waiting for upstream or building a separate engine.
 
 If GitHub reports both Mac capacity exhaustion and an unassigned host before the
 first step, the controller waits 30 minutes and dispatches a fresh plan on the

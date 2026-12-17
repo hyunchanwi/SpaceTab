@@ -130,7 +130,10 @@ eight-hour and manual checks remain as fallbacks. Delivery has no deadline guara
 Only changed source, engine or signing policy triggers a new build. Installation requires
 your action by default.
 
-The maintenance job checks the arm64 framework pinned by Cra's latest stable release.
+Maintenance checks Cra's stable arm64 framework and the engine pinned on its main
+branch. A separate engine can qualify before Cra ships an app when its Chromium
+version matches Google's latest regular Mac desktop security bulletin. Limited
+rollouts are tracked separately.
 A Chrome update on your Mac does not change SpaceTab. If Chrome is ahead, a compatible
 framework may still be pending. Check the [maintenance issue list](../../issues) and
 the published release metadata before relying on a particular patch level. A release

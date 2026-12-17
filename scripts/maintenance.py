@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Trusted controller: integrates upstream without executing private source code."""
 import argparse
+import engine_watch
 import datetime
 import hashlib
 import json
@@ -127,13 +128,17 @@ def source_fingerprint(root):
     return hashlib.sha256("\0".join(sorted(code)).encode()).hexdigest()
 
 
-def chromium_pin(recipe, current, release_lookup):
-    """Use only the framework pinned by a published stable Cra app release."""
+def parse_pin(recipe):
     numbers = re.findall(r'^ENGINE_VERSION="\$\{ENGINE_VERSION:-([0-9]+(?:[.][0-9]+){3})\}"$', recipe, re.M)
     builds = re.findall(r'^ENGINE_RELEASE="\$\{ENGINE_RELEASE:-engine-\$\{ENGINE_VERSION\}-([1-9][0-9]*)\}"$', recipe, re.M)
     if len(numbers) != 1 or len(builds) != 1:
-        raise ValueError("Unexpected framework pin in the stable release")
+        raise ValueError("Unexpected framework pin")
     number, rev = numbers[0], int(builds[0])
+    return number, rev
+
+
+def chromium_pin(recipe, current, release_lookup):
+    number, rev = parse_pin(recipe)
     if (version(number), rev) < (version(current["version"]), current["revision"]):
         raise ValueError("Framework downgrade blocked")
     tag = f"engine-{number}-{rev}"
@@ -161,26 +166,23 @@ def prepare(root, run, force):
     git(root, "config", "user.name", "SpaceTab Maintenance")
     git(root, "config", "user.email", "maintenance@users.noreply.github.com")
     repo = CONFIG["upstreamRepository"]
-    release = get_json(f"https://api.github.com/repos/{repo}/releases/latest")
-    tag = release["tag_name"]
-    if not re.fullmatch(r"v[0-9]+(?:\.[0-9]+){1,3}", tag):
-        raise ValueError("Unexpected upstream release tag")
-    git(root, "fetch", f"https://github.com/{repo}.git", f"refs/tags/{tag}")
-    upstream = git(root, "rev-parse", "FETCH_HEAD^{commit}").stdout.strip()
     current = json.loads((root / "workshop/engine.json").read_text())
     if current.get("kind") == "chromium":
-        # Keep SpaceTab's host private and independent. Never execute the remote recipe.
-        if release.get("draft") or release.get("prerelease"):
-            raise ValueError("Stable application release required")
-        recipe = git(root, "show", f"{upstream}:scripts/fetch-engine.sh").stdout
-        engine = chromium_pin(recipe, current, lambda name: get_json(
-            f"https://api.github.com/repos/{repo}/releases/tags/{name}"))
-        latest = engine["version"]
+        previous = json.loads((root / "workshop/last-release.json").read_text())
+        engine, upstream, status = engine_watch.evaluate(
+            get_json, f"https://api.github.com/repos/{repo}", current, previous, parse_pin, chromium_pin)
+        latest = status["latestStableEngine"]
+        latest_chrome = status["latestStableChrome"]
+        extended_chrome = status["latestExtendedStableChrome"]
+        waiting = status["engineBuildNeeded"]
         upstream_conflict = merged = False
-        latest_chrome = latest_chrome_version(mac_chrome_versions("stable"))
-        extended_chrome = latest_chrome_version(mac_chrome_versions("extended"))
-        waiting = any(not v or version(v) > version(latest) for v in (latest_chrome, extended_chrome))
     else:
+        release = get_json(f"https://api.github.com/repos/{repo}/releases/latest")
+        tag = release["tag_name"]
+        if not re.fullmatch(r"v[0-9]+(?:\.[0-9]+){1,3}", tag):
+            raise ValueError("Unexpected upstream release tag")
+        git(root, "fetch", f"https://github.com/{repo}.git", f"refs/tags/{tag}")
+        upstream = git(root, "rev-parse", "FETCH_HEAD^{commit}").stdout.strip()
         upstream_conflict = False
         try:
             merged = integrate(root, upstream)
@@ -233,6 +235,7 @@ def prepare(root, run, force):
             "branch": "maintenance/candidate-" + run}
     if engine.get("kind") == "chromium":
         # Keep the engine source separate from the last integrated source commit.
+        plan.update(status)
         plan["engineSource"] = upstream
         plan["upstream"] = previous["upstream"]
     if upstream_conflict:
@@ -264,8 +267,9 @@ def main():
             for key in ["changed", "base", "candidate", "branch", "version", "build", "engineBuildNeeded", "upstreamConflict"]:
                 stream.write(f"{key}={str(plan.get(key, '')).lower() if isinstance(plan.get(key), bool) else plan.get(key, '')}\n")
             stream.write(f"engineVersion={plan['engine']['version']}\n")
-            for key in ["latestStableChrome", "latestExtendedStableChrome"]:
-                stream.write(f"{key}={plan[key] or ''}\n")
+            for key in ["latestStableChrome", "latestExtendedStableChrome", "earlyChrome", "securityChrome",
+                        "engineChannel", "standaloneEngine", "engineWarnings"]:
+                stream.write(f"{key}={plan.get(key) or ''}\n")
     print("Maintenance plan prepared; source content remains private.")
 
 

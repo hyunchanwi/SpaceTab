@@ -15,7 +15,7 @@ print("### In this release\n")
 if plan.get("upstreamConflict"):
     print("- The engine was checked and built against the existing SpaceTab source. New Cra source changes need a separate merge review.")
 if plan["engine"].get("kind") == "chromium":
-    print("- Uses the Apple silicon Chromium framework pinned by the stable upstream release.")
+    print(f"- Apple silicon framework revision {plan['engine']['revision']}. Selection is based on the stable release or a separately verified upstream security build.")
     print("- Checks the engine archive digest and the version in the packaged application.")
 print("- Includes isolated launch, restore and media checks before publication.")
 print("- Update framework: Sparkle 2.10.1.")
