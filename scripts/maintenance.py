@@ -114,9 +114,26 @@ def integrate(root, upstream_sha):
     return True
 
 
-def source_fingerprint(root):
+def source_fingerprint(root, *, published_probes=False):
     # The release record cannot hash itself. Docs and disabled private CI don't change the app.
     rows = git(root, "ls-files", "-s", "-z").stdout.split("\0")
+    if published_probes:
+        # Reconstruct the old index entries for isolated Python checks only.
+        # App sources, build inputs, modes and everything else must still hash
+        # exactly to the previous published fingerprint.
+        last = git(root, "log", "-1", "--format=%H", "--", "workshop/last-release.json").stdout.strip()
+        if not re.fullmatch("[0-9a-f]{40}", last):
+            return None
+        def is_probe(path):
+            return path.startswith("Tests/") and path.endswith(".py")
+        rows = [row for row in rows if row and not is_probe(row.split("\t", 1)[1])]
+        for entry in git(root, "ls-tree", "-rz", last, "--", "Tests").stdout.split("\0"):
+            if not entry:
+                continue
+            meta, path = entry.split("\t", 1)
+            mode, kind, sha = meta.split()
+            if kind == "blob" and is_probe(path):
+                rows.append(f"{mode} {sha} 0\t{path}")
     code = []
     for row in rows:
         if not row:
@@ -225,7 +242,12 @@ def prepare(root, run, force):
     signing_policy = hashlib.sha256((ROOT / "signing.json").read_bytes()
                                     + (ROOT / "scripts/codesign_app.py").read_bytes()).hexdigest()
     unpublished = not published or published != "v" + previous.get("version", "")
-    changed = merged or engine != current or unpublished or fingerprint != previous.get("sourceFingerprint") or signing_policy != previous.get("signingPolicy")
+    previous_hash = previous.get("sourceFingerprint")
+    source_changed = fingerprint != previous_hash
+    if source_changed and previous_hash and source_fingerprint(root, published_probes=True) == previous_hash:
+        print("Only diagnostic probes changed. No replacement app is needed.")
+        source_changed = False
+    changed = merged or engine != current or unpublished or source_changed or signing_policy != previous.get("signingPolicy")
     plan = {"changed": changed or force, "base": base, "upstream": upstream, "upstreamConflict": upstream_conflict,
             "engine": engine, "latestStableEngine": latest, "engineBuildNeeded": waiting,
             "latestStableChrome": latest_chrome, "latestExtendedStableChrome": extended_chrome,

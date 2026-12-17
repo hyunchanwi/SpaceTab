@@ -80,6 +80,31 @@ class MaintenanceTests(unittest.TestCase):
             (root / "code.swift").write_text("new personal feature")
             stage(); self.assertNotEqual(maintenance.source_fingerprint(root), first)
 
+    def test_probe_change_never_masks_a_shipped_change(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            def git(*args):
+                subprocess.run(["git", "-C", temp, "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+                                *args], capture_output=True, check=True)
+            git("init")
+            (root / "workshop").mkdir()
+            (root / "workshop/last-release.json").write_text("{}")
+            (root / "Tests").mkdir()
+            probe = root / "Tests/fixture.py"
+            probe.write_text("old")
+            (root / "app.swift").write_text("first")
+            git("add", ".")
+            git("commit", "-m", "released")
+            published = maintenance.source_fingerprint(root)
+            probe.write_text("new")
+            (root / "Tests/new.py").write_text("new")
+            git("add", ".")
+            self.assertNotEqual(maintenance.source_fingerprint(root), published)
+            self.assertEqual(maintenance.source_fingerprint(root, published_probes=True), published)
+            (root / "app.swift").write_text("changed")
+            git("add", ".")
+            self.assertNotEqual(maintenance.source_fingerprint(root, published_probes=True), published)
+
     def test_missing_or_unverified_engine_never_replaces_working_engine(self):
         old = {"version": "156.0.26+gabc+chromium-156.0.8078.88", "url": "old", "sha256": "a" * 64}
         new = "157.0.1+gdef+chromium-157.0.8103.39"
