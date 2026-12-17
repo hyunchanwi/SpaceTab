@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
+from keychain_events import counts
 
 
 def module(name):
@@ -21,6 +22,17 @@ maintenance, publish = module("maintenance"), module("publish")
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_app_prompt_count_excludes_repeated_categories_and_other_processes(self):
+        def event(app, pid, timestamp, category="kcacl"):
+            return json.dumps(dict(category=category, timestamp=timestamp, threadID=42,
+                                   eventMessage=f"displaying keychain prompt for /Applications/{app}({pid})"))
+        line = event("SpaceTab.app", 23, 1)
+        logs = [line, line, event("SpaceTab.app", 23, 2, ""), event("SpaceTab.app", 17, 3),
+                event("Other.app", 23, 4), event("SpaceTab.app/Contents/MacOS/Cra", 23, 5),
+                json.dumps(dict(timestamp=6, eventMessage="ACL partition mismatch: " + "a" * 40))]
+        self.assertEqual(counts(logs, "a" * 40, 23), (2, 1))
+        self.assertEqual(counts(logs, "b" * 40), (3, 0))
+
     def test_framework_pinned_by_stable_app(self):
         recipe = 'ENGINE_VERSION="${ENGINE_VERSION:-159.0.8154.74}"\nENGINE_RELEASE="${ENGINE_RELEASE:-engine-${ENGINE_VERSION}-32}"'
         tag = "engine-159.0.8154.74-32"

@@ -70,6 +70,7 @@ if [[ "${WORKSHOP_ALLOW_LEGACY_APP_NAME:-0}" != 1 || "${SPACETAB_KEYCHAIN_TEST:-
     args+=(--candidate-cert "$CERT_SHA1")
   fi
   echo "Signed Keychain test: $check"
+  keychain_started=$(date '+%Y-%m-%d %H:%M:%S')
   if ! (cd "$SOURCE" && python3 Tests/keychain-upgrade.py "${args[@]}") > "$LOG" 2>&1; then
     echo "Signed app failed Keychain $check verification."
     python3 - "$LOG" <<'PY'
@@ -84,6 +85,9 @@ for marker in ("unattended seed", "unattended upgrade", "unattended restart", "u
     if marker in log:
         print("Upgrade diagnostic:", marker)
 PY
+    if [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]; then
+      python3 scripts/keychain_events.py "$APP" "$keychain_started" || true
+    fi
     exit 1
   fi
   echo "Signed $check passed. A local cookie and Safe Browsing test key survived two launches."
