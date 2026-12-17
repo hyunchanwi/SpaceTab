@@ -223,7 +223,7 @@ jobs:
       needs.plan.result == 'success' && needs.plan.outputs.changed == 'true' &&
       needs.publish.result != 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 38
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: write
@@ -241,7 +241,7 @@ jobs:
         run: python3 scripts/capacity_retry.py
       - name: Back off before switching Mac images
         if: steps.check.outputs.runner != ''
-        run: sleep 1800
+        run: sleep 120
       - name: Replan on a different standard runner if still current
         if: steps.check.outputs.runner != ''
         env:

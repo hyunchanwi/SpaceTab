@@ -1,4 +1,4 @@
-"""Only retry an unassigned GitHub-hosted Mac job with a capacity annotation."""
+"""Only retry an unassigned GitHub-hosted Mac job with a runner acquisition error."""
 import json
 import os
 import subprocess
@@ -28,7 +28,9 @@ def retryable(jobs, annotations, runner, retries):
             return None
         notes = annotations(int(job["id"]))
         errors = [a["message"] for a in notes if a.get("annotation_level") == "failure"]
-        if errors != [NO_HOST] or not any(a.get("message", "").startswith(CAPACITY) for a in notes):
+        # GitHub sometimes omits the separate capacity notice (run 120).
+        # Only the explicit acquisition failure plus zero execution is sufficient.
+        if errors != [NO_HOST]:
             return None
         return name, MACS[(MACS.index(runner) + 1) % len(MACS)]
     return None
@@ -57,7 +59,7 @@ def main():
         print(f"runner={runner}\nretry={retries + 1}", file=output)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         print(f"GitHub could not assign a Mac for {name}. Retry {retries + 1} of "
-              f"{MAX_RETRIES} will request {runner} after 30 minutes if still current.", file=summary)
+              f"{MAX_RETRIES} will request {runner} after 2 minutes if still current.", file=summary)
 
 
 if __name__ == "__main__":

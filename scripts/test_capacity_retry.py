@@ -42,9 +42,17 @@ class RetryTests(unittest.TestCase):
             self.jobs[1][field] = value
             self.assertIsNone(self.check())
 
+    def test_hosted_runner_unassigned_without_optional_notice(self):
+        self.notes = self.notes[:1]
+        self.jobs[1]["labels"] = ["xcode-27"]
+        self.assertEqual(self.check("xcode-27"), ("build", "macos-26"))
+        self.jobs[1]["steps"] = [{"name": "Set up job"}]
+        self.assertIsNone(self.check("xcode-27"))
+
     def test_no_retry_for_manual_cancellation_or_other_error(self):
         original = self.notes
-        for notes in [[], original[:1], original[1:], original + [dict(annotation_level="failure", message="Other")]]:
+        for notes in [[], original[1:], [dict(annotation_level="failure", message="Cancelled by user")],
+                      original + [dict(annotation_level="failure", message="Other")]]:
             self.notes = notes
             self.assertIsNone(self.check())
 
