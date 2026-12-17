@@ -129,6 +129,9 @@ def validate(archive, plan, allow_legacy_app_name=False):
                     "SUFeedURL": feed, "SUVerifyUpdateBeforeExtraction": True, "SURequireSignedFeed": True}
         if any(info.get(k) != v for k, v in expected.items()) or "LSEnvironment" in info or "CraGoogleAPIKey" in info:
             raise ValueError("Release identity/update trust configuration mismatch")
+        if app_root == APP_ROOT and (info.get("SUEnableAutomaticChecks") is not True
+                                    or info.get("SUAutomaticallyUpdate") is not False):
+            raise ValueError("Expected automatic checks with manual installation by default")
         engine = plan.get("engine", {})
         if engine.get("kind") == "chromium":
             def checked(path):

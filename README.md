@@ -84,10 +84,9 @@ A personal certificate does not establish Apple Developer ID trust. macOS may bl
 initial download; Apple's [instructions for opening an app from an unidentified developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)
 explain the per-app decision. No system-wide security changes are needed by this project.
 
-If macOS asks SpaceTab to access **Workshop Storage**, that is its local Keychain
-encryption key. Enter your Mac password only in the macOS dialog. Moving from an ad-hoc
-build to the persistent identity may require approval once. A locked Keychain, certificate
-change or access-policy change can still cause a later prompt.
+**SpaceTab Storage** or **Workshop Storage** protects cookies and saved logins.
+If you configured Safe Browsing, macOS may ask separately for access to its API key.
+Check the requesting app and item. Enter your Mac password only in the macOS dialog.
 
 <details>
 <summary>Upgrading an older installation</summary>
@@ -182,10 +181,10 @@ Arc's cloud services are not part of this app.
 <details>
 <summary>Will an update ask for my Mac password every time?</summary>
 
-That is not an intended update step. A persistent certificate keeps the app's signing
-identity stable. The first transition from an ad-hoc build can need Keychain approval,
-and a locked Keychain or changed certificate can still prompt. Personal signing does not
-provide Apple notarization.
+It can. Even with the same personal certificate, macOS may request Keychain access
+again when the app's code changes. Choosing **Always Allow** on a previous build
+does not guarantee approval for the next build. Checking for updates and downloading
+an archive do not require sharing a Mac password with SpaceTab.
 
 </details>
 
@@ -204,16 +203,16 @@ Safe Browsing key stay on each Mac.
 
 ## Your data
 
-SpaceTab intentionally keeps the internal names **Arc Workshop**, **Arc Workshop Backups**
-and **Workshop Storage** for compatibility. These are SpaceTab’s own data folders and
-Keychain service, including on a new installation. Keeping them unchanged lets existing
-profiles, encrypted logins and recovery tools continue using the same locations and key.
-The public app name is **SpaceTab**; renaming these internal identifiers would require
-a separate, tested data migration. Leave the folders and Keychain item under their current names.
+Use **Go to Folder** in Finder. New builds create these symbolic links when the
+original folders exist and the names are free.
 
-Browsing data lives in `~/Library/Application Support/Arc Workshop`.
-Update snapshots live in `~/Library/Application Support/Arc Workshop Backups` and can
-contain your full browsing profile. They stay on your Mac and are not uploaded as releases.
+| Contents | Shortcut | Original folder in Application Support |
+| --- | --- | --- |
+| Profile | `~/Library/Application Support/SpaceTab` | `Arc Workshop` |
+| Update snapshots | `~/Library/Application Support/SpaceTab Backups` | `Arc Workshop Backups` |
+
+Both names point to the same data. Keep the original folders and Keychain items in place.
+Snapshots can contain your full browsing profile. They stay on your Mac.
 Tab titles and URLs in local state are not all encrypted; cookies and saved passwords use
 a key from **Workshop Storage** in the macOS Keychain.
 

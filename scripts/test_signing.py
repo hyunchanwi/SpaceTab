@@ -84,6 +84,7 @@ class SigningTests(unittest.TestCase):
         plan = {"version": "1.0.1", "build": "20261109010000"}
         info = {"CFBundleIdentifier": config["bundleID"], "CFBundleVersion": plan["build"],
                 "CFBundleName": config["productName"], "CFBundleDisplayName": config["productName"],
+                "SUEnableAutomaticChecks": True, "SUAutomaticallyUpdate": False,
                 "CFBundleShortVersionString": plan["version"], "SUPublicEDKey": config["publicKey"],
                 "SUFeedURL": f'https://github.com/{config["distributionRepository"]}/releases/latest/download/appcast.xml',
                 "SUVerifyUpdateBeforeExtraction": True, "SURequireSignedFeed": True}

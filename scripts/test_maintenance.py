@@ -235,6 +235,7 @@ class MaintenanceTests(unittest.TestCase):
         plan = {"version": "1.0.1", "build": "20261109010000"}
         config = publish.CONFIG
         good = {"CFBundleIdentifier": config["bundleID"], "CFBundleVersion": plan["build"],
+                "SUEnableAutomaticChecks": True, "SUAutomaticallyUpdate": False,
                 "CFBundleName": config["productName"], "CFBundleDisplayName": config["productName"],
                 "CFBundleShortVersionString": plan["version"], "SUPublicEDKey": config["publicKey"],
                 "SUFeedURL": f'https://github.com/{config["distributionRepository"]}/releases/latest/download/appcast.xml',
@@ -247,6 +248,16 @@ class MaintenanceTests(unittest.TestCase):
                     if extra: z.writestr(extra, b"unexpected")
             write(good)
             self.assertEqual(publish.validate(archive, plan), good)
+            for option in ["SUEnableAutomaticChecks", "SUAutomaticallyUpdate"]:
+                for altered in (not good[option], None, int(good[option])):
+                    wrong = dict(good)
+                    if altered is None:
+                        del wrong[option]
+                    else:
+                        wrong[option] = altered
+                    write(wrong)
+                    with self.assertRaisesRegex(ValueError, "manual installation"):
+                        publish.validate(archive, plan)
             for field in ["CFBundleIdentifier", "SUPublicEDKey", "SUFeedURL", "CFBundleVersion"]:
                 bad = dict(good); bad[field] = "wrong"
                 write(bad)

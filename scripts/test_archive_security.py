@@ -83,6 +83,7 @@ class ArchiveSecurityTests(unittest.TestCase):
         plan = {"build": "20261110000000", "version": "1.0.18"}
         info = dict(CFBundleIdentifier=publish.CONFIG["bundleID"], CFBundleVersion=plan["build"],
                     CFBundleName="SpaceTab", CFBundleDisplayName="SpaceTab", CFBundleShortVersionString=plan["version"],
+                    SUEnableAutomaticChecks=True, SUAutomaticallyUpdate=False,
                     SUPublicEDKey=publish.CONFIG["publicKey"], SUVerifyUpdateBeforeExtraction=True, SURequireSignedFeed=True,
                     SUFeedURL=f'https://github.com/{publish.CONFIG["distributionRepository"]}/releases/latest/download/appcast.xml')
         for embedded in [False, True]:

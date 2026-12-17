@@ -4,15 +4,15 @@
 
 The personal release channel uses a persistent **self-signed personal code-signing identity**.
 Every release uses the same certificate and a designated requirement bound to that
-certificate and the executable's signing identifier. This avoids tying Keychain identity
-to a different ad-hoc code hash for each build.
+certificate and the executable's signing identifier. This keeps the designated requirement
+stable. The login Keychain can still check the code hash of each new build.
 
 Apple documents that the Keychain tracks an app's designated requirement and can use
 self-signed identities for this purpose. Gatekeeper has different trust rules; a personal
 certificate does **not** make an app Apple Developer ID signed or notarized.
 [Apple: macOS Code Signing In Depth](https://developer.apple.com/library/archive/technotes/tn2206/_index.html)
 
-The first transition from older ad-hoc builds can require Keychain approval. Approval must
+Even consecutive personally signed builds can require Keychain approval. Approval must
 be granted in macOS by the user. This pipeline does not weaken the storage item's access
 control, switch to a public mock encryption key or read the user's Mac password.
 

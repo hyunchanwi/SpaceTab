@@ -15,7 +15,7 @@ SpaceTab uses two independent signatures:
 4. **Notarize, when configured:** Developer ID mode additionally requires Apple notarization, ticket stapling and Gatekeeper assessment. Personal mode never claims notarization.
 5. **Verify signed app:** on a fresh runner without app/update signing credentials or release-write permission, validate the final certificate and run isolated launch, quit, restore and browser origin/profile/TLS boundary checks on the signed app.
 6. **Publish:** sign the final ZIP and appcast with the dedicated Sparkle key, upload a draft, promote the tested source, then make the release public. A failed prerequisite stops publication. After publication, send the already-public signed appcast to the release-signal service.
-7. **Install:** the app verifies updates, prepares a local app/profile snapshot, and installs after the user chooses. The profile snapshot is refreshed on clean Chromium shutdown.
+7. **Install**. The release manifest must enable automatic checks and default to manual installation. SpaceTab verifies updates and prepares a local app/profile snapshot. The profile snapshot is refreshed on clean Chromium shutdown. Users who opt into downloads and installation on quit can still choose to restart immediately. SpaceTab does not start an idle restart timer.
 
 Source changes, engine changes and signing-policy changes trigger a build. Documentation
 changes alone do not. A successful unchanged run skips the macOS build and publication.

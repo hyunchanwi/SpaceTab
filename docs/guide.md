@@ -80,25 +80,31 @@ The application menu includes a manual update check. Connected copies also recei
 events that request a signed-feed check; periodic checks remain a fallback. Installation is
 a user action by default. Updates verify both the feed and archive signatures.
 
-**Workshop Storage** is a local Keychain item used for browser encryption. Its approval is
-separate from GitHub access and update download. A transition from ad-hoc signing to the
-persistent personal certificate can need one approval. Later builds keep the same signing
-requirement; a locked Keychain or changed certificate can still prompt.
+The default is to notify you and wait for your choice. If you opt into **Download updates
+and install on quit** in Advanced settings, Sparkle can install an already downloaded
+update when the app exits. SpaceTab does not schedule an idle restart in this mode.
 
-기본 설정은 자동 확인 후 설치 안내입니다. 암호를 묻는 Workshop Storage 창은 로컬
-암호화 키 접근 승인으로, 업데이트 파일을 내려받기 위한 GitHub 암호가 아닙니다.
+The browser encryption item may appear as **SpaceTab Storage** or **Workshop Storage**.
+After a version change macOS may ask again for access to that item and, if configured,
+the separate Safe Browsing key, even when the personal certificate stays the same.
+
+기본 설정에서는 업데이트 알림을 받은 뒤 직접 설치합니다. 고급 설정에서 종료 시 설치를
+선택하면 다운로드한 업데이트를 앱 종료 시 적용할 수 있습니다. 새 버전을 처음 열면
+이전에 ‘항상 허용’을 선택했어도 키체인 접근을 다시 요청할 수 있습니다.
 
 ## Local recovery copies
 
 Before an update proceeds, SpaceTab copies the old application and browsing profile to:
 
 ```text
-~/Library/Application Support/Arc Workshop Backups/update-<build>-<id>/
-  Arc Workshop.app/
+~/Library/Application Support/SpaceTab Backups/update-<build>-<id>/
+  SpaceTab.app/
   profile/
   snapshot-state
 ```
 
+Older snapshots contain `Arc Workshop.app`. The `SpaceTab Backups` link points to
+`Arc Workshop Backups`. Use that original folder if the link is absent.
 The profile copy is refreshed after Chromium shuts down. A finished snapshot has
 `snapshot-state` set to `complete`. If preparation fails, the update stops. Snapshots are
 local and are not a cloud backup or an automatic rollback mechanism.
