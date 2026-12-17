@@ -3,6 +3,11 @@ name: Security artifact recheck
 on:
   workflow_dispatch:
     inputs:
+      mac:
+        description: Standard hosted Apple silicon runner for isolated checks
+        type: choice
+        options: [xcode-27, macos-26, macos-15]
+        default: xcode-27
       build_run:
         description: Completed maintenance run containing the signed-browser and maintenance-plan artifacts
         required: true
@@ -30,7 +35,7 @@ permissions:
 
 jobs:
   recheck:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.mac == 'macos-15' && 'macos-15' || inputs.mac == 'macos-26' && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
