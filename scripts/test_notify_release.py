@@ -1,10 +1,38 @@
 import io
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+import subprocess
 import notify_release as notify
 
 
 class NotifyReleaseTests(unittest.TestCase):
+    endpoint = "https://spacetab.owner.workers.dev/publish"
+    plan = {"version": "1.0.118", "build": "20261217081758"}
+
+    @patch("notify_release.time.sleep")
+    def test_check_retries_timeout_and_stale_replay_without_republishing(self, sleep):
+        run = Mock(side_effect=[subprocess.TimeoutExpired("swift", 40), Mock(returncode=1), Mock(returncode=0)])
+        notify.check_replay(self.endpoint, self.plan, run)
+        self.assertEqual(run.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(run.call_args.args[0][-3:], ["wss://spacetab.owner.workers.dev/events",
+                                                     self.plan["build"], self.plan["version"]])
+
+    @patch("notify_release.time.sleep")
+    def test_failed_replay_requires_attention(self, sleep):
+        run = Mock(return_value=Mock(returncode=1))
+        with self.assertRaises(RuntimeError):
+            notify.check_replay(self.endpoint, self.plan, run)
+        self.assertEqual(run.call_count, 3)
+
+    def test_bad_probe_inputs_do_not_run(self):
+        run = Mock()
+        with self.assertRaises(ValueError):
+            notify.check_replay("https://other.invalid/publish", self.plan, run)
+        with self.assertRaises(ValueError):
+            notify.check_replay(self.endpoint, dict(self.plan, build="bad"), run)
+        run.assert_not_called()
+
     def test_only_public_feed_bytes_are_posted_without_credentials(self):
         opener = Mock()
         result = io.BytesIO(b'{"accepted":true}')

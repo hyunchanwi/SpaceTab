@@ -8,6 +8,11 @@ on:
         type: choice
         options: [xcode-27, macos-26, macos-15]
         default: xcode-27
+      security_cycles:
+        description: Independent security runs on the same signed app, each with a fresh test profile
+        type: choice
+        options: ['1', '4', '12']
+        default: '1'
       build_run:
         description: Completed maintenance run containing the signed-browser and maintenance-plan artifacts
         required: true
@@ -73,6 +78,7 @@ jobs:
       - name: Verify existing signed artifact with no signing keys or publishing permission
         env:
           WORKSHOP_ALLOW_LEGACY_APP_NAME: '1'
+          SPACETAB_SECURITY_CYCLES: ${{ inputs.security_cycles == '12' && '12' || inputs.security_cycles == '4' && '4' || '1' }}
           SPACETAB_KEYCHAIN_TEST: ${{ inputs.keychain_test != 'none' && inputs.keychain_test || '' }}
           WORKSHOP_VERIFY_ARC_WORKFLOWS: ${{ inputs.arc_workflows && '1' || '0' }}
         run: bash scripts/verify-signed.sh "$RUNNER_TEMP/source"

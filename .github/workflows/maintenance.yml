@@ -211,7 +211,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: gh release edit "v$VERSION" --draft=false --latest
-      - name: Notify installed browsers of the published signed release
+      - name: Notify installed browsers and confirm the published version on a fresh subscription
         id: notify
         continue-on-error: true
         run: python3 scripts/notify_release.py
