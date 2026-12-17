@@ -85,6 +85,11 @@ import pathlib, re, sys
 log = pathlib.Path(sys.argv[1]).read_text(errors="replace")
 for code in re.findall(r"^Keychain fixture exit status=(-?[0-9]{1,3})$", log, re.M):
     print("Keychain fixture exit status:", int(code))
+for line in log.splitlines():
+    if re.fullmatch(r"Keychain fixture startup exit (?:seed|restart|relaunch|upgrade) (?:status=-?\d{1,3}|timeout) "
+                    r"elapsed_ms=\d{1,7} wait=[a-zA-Z0-9_,.-]{1,480} markers=[a-z,-]{1,300} "
+                    r"cef=(?:unreported|-?\d{1,4}) engine=[a-z0-9_,.]{1,490}", line):
+        print(line)
 for marker in ("unattended seed", "unattended upgrade", "unattended restart", "unattended relaunch",
                "Automatic installation must be disabled", "at startup (", "at cookie probe (", "at key check (",
                "(timeout)", "(exit)", "fixture shutdown timed out",
