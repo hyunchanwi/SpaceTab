@@ -56,6 +56,9 @@ if ! bash Tests/smoke-launch.sh 'build/SpaceTab.app' > "$LOG" 2>&1; then
   python3 scripts/launch_diagnostics.py "$LOG"
   exit 1
 fi
+if grep -q '^Smoke: Chromium pipe unavailable before' "$LOG"; then
+  echo '::warning::Recovered from Chromium private pipe rejection before launch in the restore test.'
+fi
 echo 'Running browser model, native harness and migration checks.'
 if ! bash scripts/test.sh > "$LOG" 2>&1; then
   echo 'Browser tests failed. No source text or diagnostic archive is published.'

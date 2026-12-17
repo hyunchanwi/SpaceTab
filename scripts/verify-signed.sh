@@ -104,6 +104,9 @@ PY
     fi
     exit 1
   fi
+  if grep -q '^Keychain fixture: Chromium pipe unavailable before' "$LOG"; then
+    echo '::warning::Chromium rejected its private pipe before startup. The signed Keychain probe recovered on one fresh launch.'
+  fi
   echo "Signed $check passed. A local cookie and Safe Browsing test key survived two launches."
   if [[ "$check" == restart ]]; then
     echo '::notice::Manual installation by default. This does not certify unattended upgrades.'
@@ -113,6 +116,9 @@ if ! (cd "$SOURCE" && bash Tests/smoke-launch.sh "$APP") > "$LOG" 2>&1; then
   echo 'Final signed app launch/restore check failed; no update will be published.'
   python3 scripts/launch_diagnostics.py "$LOG"
   exit 1
+fi
+if grep -q '^Smoke: Chromium pipe unavailable before' "$LOG"; then
+  echo '::warning::Recovered from Chromium private pipe rejection before launch in the signed restore test.'
 fi
 echo 'Final signed app launched, quit and restored state on an isolated profile.'
 status=0
