@@ -98,7 +98,7 @@ for line in log.splitlines():
 for marker in ("unattended seed", "unattended upgrade", "unattended restart", "unattended relaunch",
                "Automatic installation must be disabled", "at startup (", "at cookie probe (", "at key check (",
                "(timeout)", "(exit)", "fixture shutdown timed out",
-               "Saved cookie did not survive", "Baseline did not prepare", "Unexpected baseline",
+               "Browser crash reports found", "Saved cookie did not survive", "Baseline did not prepare", "Unexpected baseline",
                "Requires a disposable hosted runner", "CalledProcessError", "TimeoutExpired",
                "FileNotFoundError", "did not exit cleanly", "curl:"):
     if marker in log:
@@ -111,6 +111,9 @@ PY
   fi
   if grep -q '^Keychain fixture: Chromium pipe unavailable before' "$LOG"; then
     echo '::warning::Chromium rejected its private pipe before startup. The signed Keychain probe recovered on one fresh launch.'
+  fi
+  if grep -Eq '^Fixture quiet with [0-9]+ independent crash reporters and no owner$' "$LOG"; then
+    echo 'Signed Keychain check observed independent crash reporters with no running browser or profile owner.'
   fi
   echo "Signed $check passed. A local cookie and Safe Browsing test key survived two launches."
   if [[ "$check" == restart ]]; then
