@@ -15,7 +15,7 @@ a dated snapshot, not an endorsement or a claim about SpaceTab's popularity.
 | [Helium](https://github.com/imputnet/helium) | 22,500 | A compact product identity, platform downloads, release status and clear repository/credit boundaries. | Explain what is public, what source is private, which platform ships here and who built the upstream foundation. |
 | [Min](https://github.com/minbrowser/min) | 9,245 | A short feature list, visual examples, prebuilt installation and a separate getting-started guide. | Add a fictional interface illustration and a one-minute tour, with a dedicated user guide for details. |
 
-[Cra](https://github.com/VictorKildahl/cra) is both the browser's upstream and a further
+[Cra](https://github.com/crabrowser/cra) is both the browser's upstream and a further
 reference for explaining spaces, pinned tabs and shortcuts. SpaceTab's own organizing
 idea is **“Keep the page. Change the space.”** The lead example explains shared favorites
 using a single live page carried between Work and Play, followed by the distinction between
