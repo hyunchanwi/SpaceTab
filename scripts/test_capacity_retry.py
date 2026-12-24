@@ -1,5 +1,6 @@
 import unittest
 import capacity_retry as cr
+import resume_mac
 
 
 class RetryTests(unittest.TestCase):
@@ -65,6 +66,42 @@ class RetryTests(unittest.TestCase):
         for job in self.jobs:
             job["conclusion"] = "success"
         self.assertIsNone(self.check())
+
+    def resume(self, *, attempt=1, latest=1, head="pinned", **override):
+        repo = "hyunchanwi/SpaceTab"
+        run = dict(id=1, run_attempt=attempt, status="completed", conclusion="failure",
+                   path=".github/workflows/maintenance.yml", event="schedule", head_branch="main",
+                   head_sha="pinned", head_repository={"full_name": repo})
+        run.update(override)
+        routes = {
+            "actions/runs/1": run,
+            f"actions/runs/1/attempts/{attempt}/jobs?per_page=100": {"jobs": self.jobs},
+            "check-runs/42/annotations": self.notes,
+            "commits/main": {"sha": head},
+            "actions/workflows/maintenance.yml/runs?branch=main&per_page=1": {"workflow_runs": [{"id": latest}]},
+        }
+        return resume_mac.target(routes.__getitem__, repo, "pinned", 1, attempt)
+
+    def test_resume_only_after_a_successful_build(self):
+        self.assertIsNone(self.resume())
+        for i in (2, 3, 4):
+            self.mark_unassigned(i)
+            self.assertEqual(self.resume(), (42, cr.STAGES[i - 1], "macos-15"))
+            self.assertEqual(self.resume(attempt=2), (42, cr.STAGES[i - 1], "macos-15"))
+            self.assertIsNone(self.resume(attempt=3))
+        self.jobs[4]["steps"] = [{"name": "Publish update"}]
+        self.assertIsNone(self.resume())
+
+    def test_only_resume_current_trusted_workflow(self):
+        self.mark_unassigned(2)
+        for bad in (dict(latest=2), dict(head="new"), dict(head_repository={"full_name":"other/project"}),
+                    dict(status="queued"), dict(event="pull_request"), dict(head_branch="test"),
+                    dict(head_sha="stale"), dict(run_attempt=2), dict(path="other.yml"),
+                    dict(conclusion="cancelled")):
+            self.assertIsNone(self.resume(**bad))
+        self.jobs[2]["conclusion"] = "failure"
+        self.jobs[2]["runner_id"] = 9
+        self.assertIsNone(self.resume())
 
 
 if __name__ == "__main__":

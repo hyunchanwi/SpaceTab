@@ -146,6 +146,12 @@ An hourly Linux job requests a regular check after a missed interval and reports
 long queues or missing schedules. GitHub may delay both jobs. The maintainer can
 also check for missed runs independently. Disabled workflows require manual recovery.
 
+If GitHub cannot allocate a build Mac, maintenance tries another standard Mac image.
+After a successful build, an unassigned signing, verification or publication job can
+resume up to twice on alternate Mac images using the same run's artifacts. The retry
+requires an explicit allocation error and zero executed steps. Failed tests, a changed
+controller or a newer run stop automatic recovery.
+
 Application code signing and Sparkle's update signatures are separate checks. Builds run
 without application/update signing credentials; a separate publishing job signs artifacts
 without executing the browser. See [update architecture](docs/updates.md) and the

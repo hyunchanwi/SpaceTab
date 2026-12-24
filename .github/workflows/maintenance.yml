@@ -34,6 +34,8 @@ jobs:
     timeout-minutes: 10
     outputs:
       mac: ${{ inputs.mac == 'macos-15' && 'macos-15' || inputs.mac == 'macos-26' && 'macos-26' || 'xcode-27' }}
+      secondMac: ${{ inputs.mac == 'macos-15' && 'xcode-27' || inputs.mac == 'macos-26' && 'macos-15' || 'macos-26' }}
+      thirdMac: ${{ inputs.mac == 'macos-15' && 'macos-26' || inputs.mac == 'macos-26' && 'xcode-27' || 'macos-15' }}
       changed: ${{ steps.plan.outputs.changed }}
       base: ${{ steps.plan.outputs.base }}
       candidate: ${{ steps.plan.outputs.candidate }}
@@ -113,7 +115,7 @@ jobs:
 
   sign:
     needs: [plan, build]
-    runs-on: ${{ needs.plan.outputs.mac }}
+    runs-on: ${{ github.run_attempt == '2' && needs.plan.outputs.secondMac || github.run_attempt == '3' && needs.plan.outputs.thirdMac || needs.plan.outputs.mac }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -143,7 +145,7 @@ jobs:
 
   verify-signed:
     needs: [plan, sign]
-    runs-on: ${{ needs.plan.outputs.mac }}
+    runs-on: ${{ github.run_attempt == '2' && needs.plan.outputs.secondMac || github.run_attempt == '3' && needs.plan.outputs.thirdMac || needs.plan.outputs.mac }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -168,7 +170,7 @@ jobs:
     outputs:
       signal: ${{ steps.notify.outcome }}
     needs: [plan, verify-signed]
-    runs-on: ${{ needs.plan.outputs.mac }}
+    runs-on: ${{ github.run_attempt == '2' && needs.plan.outputs.secondMac || github.run_attempt == '3' && needs.plan.outputs.thirdMac || needs.plan.outputs.mac }}
     timeout-minutes: 15
     permissions:
       contents: write
@@ -221,7 +223,7 @@ jobs:
     if: >-
       always() && github.ref == 'refs/heads/main' &&
       needs.plan.result == 'success' && needs.plan.outputs.changed == 'true' &&
-      needs.publish.result != 'success'
+      needs.build.result != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

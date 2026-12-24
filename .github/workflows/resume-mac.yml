@@ -1,0 +1,35 @@
+name: Recover an unassigned release Mac
+on:
+  workflow_run:
+    workflows: ["Browser maintenance"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  checks: read
+  actions: write
+
+jobs:
+  resume:
+    if: >-
+      github.repository == 'hyunchanwi/SpaceTab' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_sha == github.sha &&
+      github.event.workflow_run.run_attempt <= 2 &&
+      (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Only use the trusted default branch. No run artifacts, private checkout or release secrets.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test_capacity_retry.py
+      - name: Resume from the first unassigned stage using the tested artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_RUN: ${{ github.event.workflow_run.id }}
+          FAILED_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: python3 scripts/resume_mac.py
