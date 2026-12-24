@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import plistlib
 import secrets
+import shutil
 import stat
 import subprocess
 import sys
@@ -17,6 +18,27 @@ import zipfile
 
 import codesign_app
 import publish
+
+
+def create_test_identity(directory):
+    """Keep disposable certificate generation independent of the runner's default TLS tool."""
+    options = ["/opt/homebrew/opt/openssl@3/bin/openssl", "/usr/local/opt/openssl@3/bin/openssl",
+               shutil.which("openssl")]
+    for binary in dict.fromkeys(options):
+        if not binary or not os.access(binary, os.X_OK):
+            continue
+        tool = subprocess.run([binary, "pkcs12", "-help"], capture_output=True, timeout=10)
+        if b"-legacy" not in tool.stdout + tool.stderr:
+            continue
+        env = dict(os.environ, PATH=str(Path(binary).parent) + os.pathsep + os.environ["PATH"])
+        result = subprocess.run([sys.executable, str(Path(__file__).with_name("create-signing-identity.py")),
+                                 str(directory)], env=env, capture_output=True, timeout=60)
+        if result.returncode:
+            # Avoid leaking the command line, generated credentials or filesystem paths.
+            stage = next((s for s in ("pkcs12", "x509", "req") if repr(s).encode() in result.stderr), "setup")
+            raise RuntimeError(f"Disposable certificate generation failed during {stage}")
+        return
+    raise RuntimeError("The signing fixture needs an OpenSSL build with the PKCS#12 export option")
 
 
 class SigningTests(unittest.TestCase):
@@ -111,8 +133,7 @@ class SigningTests(unittest.TestCase):
     def test_two_different_builds_share_identity_and_keychain_access_without_ui(self):
         with tempfile.TemporaryDirectory(prefix="workshop-signing-test-") as temp:
             directory = Path(temp)
-            subprocess.run([sys.executable, str(Path(__file__).with_name("create-signing-identity.py")), temp],
-                           capture_output=True, check=True)
+            create_test_identity(directory)
             certificate = directory / "app-signing.cer"
             import hashlib
             sha1 = hashlib.sha1(certificate.read_bytes()).hexdigest().upper()
