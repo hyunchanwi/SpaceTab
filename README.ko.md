@@ -159,6 +159,9 @@ Intel Mac은 현재 배포본에서 지원하지 않습니다. 설치만으로 �
 매시간 별도 작업이 실행 이력을 확인합니다. 마지막 점검 후 6시간 30분이 지났고
 대기 중인 작업이 없으면 일반 점검을 요청합니다. GitHub에서 두 일정이 함께 늦어질 수 있습니다.
 
+Cra 저장소의 이름이나 소유자가 바뀌면 GitHub 저장소 ID로 새 주소를 확인합니다.
+같은 엔진 버전과 리비전에서 파일의 SHA-256 값이 바뀌면 해당 파일을 채택하지 않습니다.
+
 Cra 정식판과 별도로 공개된 Apple silicon 엔진도 확인합니다. Google의 최신 Mac 일반
 보안 공지에 명시된 버전이면 Cra 앱 출시 전에도 검증을 거쳐 배포할 수 있습니다.
 일부 사용자 대상 초기 배포는 따로 추적합니다. 호환 엔진이 필요하므로 새 Chrome의 보안
@@ -202,7 +205,7 @@ Tidy의 탭 묶기는 Mac 안의 모델을 사용합니다.
 앱·macOS 버전과 재현 방법을 적고 개인 URL·계정 정보를 지워 주세요.
 민감한 보안 문제는 [SECURITY.md](SECURITY.md)를 참고하세요.
 
-[Victor Kildahl의 Cra](https://github.com/VictorKildahl/cra), Chromium/CEF,
+[Victor Kildahl의 Cra](https://github.com/crabrowser/cra), Chromium/CEF,
 Sparkle을 기반으로 합니다. 앱 안에 원본 라이선스와 고지가 포함되어 있습니다.
 공개 유지보수 도구는 [MIT 라이선스](LICENSE)이며, 앱 소스는 이 저장소에 포함되지 않습니다.
 [서드파티 고지](THIRD_PARTY_NOTICES.md)도 확인할 수 있습니다.

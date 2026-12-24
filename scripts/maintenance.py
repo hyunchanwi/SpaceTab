@@ -67,7 +67,7 @@ def git(root, *args, allow_failure=False):
     return result
 
 
-def choose_engine(current, desired, releases):
+def choose_engine(current, desired, releases, *, repository=None):
     """Only official codec-enabled, checksummed arm64 binaries may be shipped."""
     options = [current]
     stable_bases = {candidate.split("+", 1)[0] for candidate in desired}
@@ -86,7 +86,7 @@ def choose_engine(current, desired, releases):
         actual = published.pop()
         if actual.split("+", 1)[0] != tag_match[1] or version(actual) < version(current["version"]):
             continue
-        expected_url = f'https://github.com/{CONFIG["upstreamRepository"]}/releases/download/{tag}/{archive_name}'
+        expected_url = f'https://github.com/{repository or CONFIG["upstreamRepository"]}/releases/download/{tag}/{archive_name}'
         for asset in release.get("assets", []):
             digest = asset.get("digest") or ""
             url = asset.get("browser_download_url", "")
@@ -154,8 +154,15 @@ def parse_pin(recipe):
     return number, rev
 
 
-def chromium_pin(recipe, current, release_lookup):
+def chromium_pin(recipe, current, release_lookup, *, repository=None):
     number, rev = parse_pin(recipe)
+    return chromium_asset(number, rev, current, release_lookup, repository or CONFIG["upstreamRepository"])
+
+
+def chromium_asset(number, rev, current, release_lookup, repository):
+    engine_watch.numeric(number)
+    if type(rev) is not int or rev <= 0:
+        raise ValueError("Unexpected framework revision")
     if (version(number), rev) < (version(current["version"]), current["revision"]):
         raise ValueError("Framework downgrade blocked")
     tag = f"engine-{number}-{rev}"
@@ -163,7 +170,7 @@ def chromium_pin(recipe, current, release_lookup):
     if release.get("draft") or release.get("tag_name") != tag:
         raise ValueError("Unexpected framework release")
     name = "cra_framework_arm64.tar.xz"
-    url = f'https://github.com/{CONFIG["upstreamRepository"]}/releases/download/{tag}/{name}'
+    url = f'https://github.com/{repository}/releases/download/{tag}/{name}'
     assets = [x for x in release["assets"] if x["name"] == name]
     if len(assets) != 1 or assets[0]["browser_download_url"] != url:
         raise ValueError("Missing or ambiguous arm64 framework")
@@ -171,7 +178,8 @@ def chromium_pin(recipe, current, release_lookup):
     if not re.fullmatch("sha256:[0-9a-f]{64}", digest):
         raise ValueError("Expected GitHub SHA-256 digest")
     pin = dict(kind="chromium", version=number, revision=rev, url=url, sha256=digest[7:])
-    if current["url"] == url and current != pin:
+    same_revision = (number, rev) == (current["version"], current["revision"])
+    if (same_revision and current["sha256"] != pin["sha256"]) or (current["url"] == url and current != pin):
         raise ValueError("Published framework changed without a new revision")
     return pin
 
@@ -182,19 +190,28 @@ def prepare(root, run, force):
     base = git(root, "rev-parse", "HEAD").stdout.strip()
     git(root, "config", "user.name", "SpaceTab Maintenance")
     git(root, "config", "user.email", "maintenance@users.noreply.github.com")
-    repo = CONFIG["upstreamRepository"]
+    api, repo = engine_watch.upstream(get_json, CONFIG["upstreamRepositoryID"])
+    if repo != CONFIG["upstreamRepository"]:
+        print(f"Verified upstream repository {CONFIG['upstreamRepositoryID']} now resolves to {repo}.")
     current = json.loads((root / "workshop/engine.json").read_text())
     if current.get("kind") == "chromium":
         previous = json.loads((root / "workshop/last-release.json").read_text())
+        def pin(recipe, selected, lookup):
+            return chromium_pin(recipe, selected, lookup, repository=repo)
         engine, upstream, status = engine_watch.evaluate(
-            get_json, f"https://api.github.com/repos/{repo}", current, previous, parse_pin, chromium_pin)
+            get_json, api, current, previous, parse_pin, pin)
+        # An already-pinned security build may be ahead of the stable tag. Rebind
+        # the original asset only after verifying the same tag and digest by ID.
+        if engine == current and not engine["url"].startswith(f"https://github.com/{repo}/releases/download/"):
+            engine = chromium_asset(current["version"], current["revision"], current,
+                                    lambda tag: get_json(f"{api}/releases/tags/{tag}"), repo)
         latest = status["latestStableEngine"]
         latest_chrome = status["latestStableChrome"]
         extended_chrome = status["latestExtendedStableChrome"]
         waiting = status["engineBuildNeeded"]
         upstream_conflict = merged = False
     else:
-        release = get_json(f"https://api.github.com/repos/{repo}/releases/latest")
+        release = get_json(f"{api}/releases/latest")
         tag = release["tag_name"]
         if not re.fullmatch(r"v[0-9]+(?:\.[0-9]+){1,3}", tag):
             raise ValueError("Unexpected upstream release tag")
@@ -222,8 +239,8 @@ def prepare(root, run, force):
             raise ValueError("Upstream engine recipe changed; manual integration required")
         stable = [v["cef_version"] for v in get_json("https://cef-builds.spotifycdn.com/index.json")["macosarm64"]["versions"] if v["channel"] == "stable"]
         latest = max(stable, key=version)
-        releases = get_json(f"https://api.github.com/repos/{repo}/releases?per_page=100")
-        engine = choose_engine(current, [match[1], *stable], releases)
+        releases = get_json(f"{api}/releases?per_page=100")
+        engine = choose_engine(current, [match[1], *stable], releases, repository=repo)
         latest_chrome, waiting = engine_freshness(engine["version"], latest, mac_chrome_versions("stable"))
         extended_chrome = latest_chrome_version(mac_chrome_versions("extended"))
         engine_chromium = engine["version"].split("+chromium-", 1)[1]

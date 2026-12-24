@@ -1,7 +1,8 @@
 {
   "sourceRepository": "hyunchanwi/arc-workshop",
   "distributionRepository": "hyunchanwi/arc-workshop-updates",
-  "upstreamRepository": "VictorKildahl/cra",
+  "upstreamRepository": "crabrowser/cra",
+  "upstreamRepositoryID": 1432442426,
   "bundleID": "local.hyunchan.arcworkshop",
   "productName": "SpaceTab",
   "archiveName": "SpaceTab.zip",

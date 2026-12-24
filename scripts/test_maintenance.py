@@ -36,7 +36,7 @@ class MaintenanceTests(unittest.TestCase):
     def test_framework_pinned_by_stable_app(self):
         recipe = 'ENGINE_VERSION="${ENGINE_VERSION:-159.0.8154.74}"\nENGINE_RELEASE="${ENGINE_RELEASE:-engine-${ENGINE_VERSION}-32}"'
         tag = "engine-159.0.8154.74-32"
-        url = f"https://github.com/VictorKildahl/cra/releases/download/{tag}/cra_framework_arm64.tar.xz"
+        url = f"https://github.com/crabrowser/cra/releases/download/{tag}/cra_framework_arm64.tar.xz"
         asset = dict(name="cra_framework_arm64.tar.xz", browser_download_url=url, digest="sha256:"+"a"*64)
         release = dict(tag_name=tag, assets=[asset], prerelease=True)
         current = dict(kind="chromium", version="159.0.8154.74", revision=31, url="previous", sha256="b"*64)
@@ -109,7 +109,7 @@ class MaintenanceTests(unittest.TestCase):
         old = {"version": "156.0.26+gabc+chromium-156.0.8078.88", "url": "old", "sha256": "a" * 64}
         new = "157.0.1+gdef+chromium-157.0.8103.39"
         release = {"tag_name": "cef-157.0.1-codecs1", "body": f"CEF {new} for macOS", "assets": [{"name": "cef_binary_macosarm64_minimal.tar.bz2",
-                    "digest": None, "browser_download_url": "https://github.com/VictorKildahl/cra/releases/download/cef-157.0.1-codecs1/cef_binary_macosarm64_minimal.tar.bz2"}]}
+                    "digest": None, "browser_download_url": "https://github.com/crabrowser/cra/releases/download/cef-157.0.1-codecs1/cef_binary_macosarm64_minimal.tar.bz2"}]}
         self.assertEqual(maintenance.choose_engine(old, [new], [release]), old)
         release["assets"][0]["digest"] = "sha256:" + "b" * 64
         self.assertEqual(maintenance.choose_engine(old, [new], [release])["version"], new)
@@ -123,7 +123,7 @@ class MaintenanceTests(unittest.TestCase):
 
     def test_new_patched_binary_for_same_engine_version_is_not_missed(self):
         v = "156.0.26+gabc+chromium-156.0.8078.88"
-        prefix = "https://github.com/VictorKildahl/cra/releases/download/"
+        prefix = "https://github.com/crabrowser/cra/releases/download/"
         old = {"version": v, "url": prefix + "cef-156.0.26-codecs2/cef_binary_macosarm64_minimal.tar.bz2", "sha256": "a" * 64}
         releases = [{"tag_name": "cef-156.0.26-codecs" + str(n), "body": f"CEF {v} for macOS", "assets": [{"name": "cef_binary_macosarm64_minimal.tar.bz2",
             "browser_download_url": prefix + "cef-156.0.26-codecs" + str(n) + "/cef_binary_macosarm64_minimal.tar.bz2",
@@ -139,7 +139,7 @@ class MaintenanceTests(unittest.TestCase):
             tag = f"cef-156.0.27-codecs{codec}"
             releases.append({"tag_name": tag, "body": f"CEF {actual} for macOS", "assets": [{
                 "name": "cef_binary_macosarm64_minimal.tar.bz2",
-                "browser_download_url": f"https://github.com/VictorKildahl/cra/releases/download/{tag}/cef_binary_macosarm64_minimal.tar.bz2",
+                "browser_download_url": f"https://github.com/crabrowser/cra/releases/download/{tag}/cef_binary_macosarm64_minimal.tar.bz2",
                 "digest": "sha256:" + "b" * 64,
             }]})
         chosen = maintenance.choose_engine(current, [stock], releases)
@@ -158,7 +158,7 @@ class MaintenanceTests(unittest.TestCase):
         actual = "156.0.27+gdef+chromium-156.0.8078.96"
         release = {"tag_name": "cef-156.0.27-codecs2", "assets": [{
             "name": "cef_binary_macosarm64_minimal.tar.bz2",
-            "browser_download_url": "https://github.com/VictorKildahl/cra/releases/download/cef-156.0.27-codecs2/cef_binary_macosarm64_minimal.tar.bz2",
+            "browser_download_url": "https://github.com/crabrowser/cra/releases/download/cef-156.0.27-codecs2/cef_binary_macosarm64_minimal.tar.bz2",
             "digest": "sha256:" + "b" * 64,
         }]}
         for body in [None, "CEF version unknown", f"CEF {actual}, previous {stock}",
@@ -224,10 +224,14 @@ class MaintenanceTests(unittest.TestCase):
             tag = "cef-156.0.28-codecs1"
             asset_name = "cef_binary_macosarm64_minimal.tar.bz2"
             upstream_repo = maintenance.CONFIG["upstreamRepository"]
+            repo_id = maintenance.CONFIG["upstreamRepositoryID"]
+            api = f"https://api.github.com/repositories/{repo_id}"
             distribution = maintenance.CONFIG["distributionRepository"]
             responses = {
-                f"https://api.github.com/repos/{upstream_repo}/releases/latest": {"tag_name": "v0.1.2"},
-                f"https://api.github.com/repos/{upstream_repo}/releases?per_page=100": [{
+                api: dict(id=repo_id, full_name=upstream_repo, html_url="https://github.com/"+upstream_repo,
+                          fork=False, private=False, disabled=False, archived=False),
+                api+"/releases/latest": {"tag_name": "v0.1.2"},
+                api+"/releases?per_page=100": [{
                     "tag_name": tag, "body": version, "assets": [{
                         "name": asset_name, "digest": "sha256:" + "b" * 64,
                         "browser_download_url": f"https://github.com/{upstream_repo}/releases/download/{tag}/{asset_name}",

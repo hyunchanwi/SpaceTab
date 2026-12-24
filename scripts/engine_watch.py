@@ -9,6 +9,21 @@ BULLETINS = "https://chromereleases.googleblog.com/feeds/posts/default?alt=json&
 NUMBER = r"[0-9]{1,5}(?:\.[0-9]{1,6}){3}"
 
 
+def upstream(get, repository_id):
+    """Keep all release, commit and recipe reads on the pinned repository even if a slug is reused."""
+    if type(repository_id) is not int or repository_id <= 0:
+        raise ValueError("Invalid upstream repository ID")
+    api = f"https://api.github.com/repositories/{repository_id}"
+    info = get(api)
+    slug = info.get("full_name") or ""
+    if (type(info.get("id")) is not int or info["id"] != repository_id
+            or any(info.get(key) is not False for key in ("fork", "private", "disabled", "archived"))
+            or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9._-]{1,100}", slug)
+            or slug.split("/")[1] in (".", "..") or info.get("html_url") != "https://github.com/" + slug):
+        raise ValueError("Cannot verify upstream repository identity")
+    return api, slug
+
+
 def numeric(v):
     if not isinstance(v, str) or not re.fullmatch(NUMBER, v):
         raise ValueError("Malformed Chrome version")

@@ -26,7 +26,7 @@
 <p align="center"><sub>Interface illustration with fictional content; not a screenshot of a browsing profile.</sub></p>
 
 SpaceTab started with a simple goal: keep the way an Arc user moves between spaces,
-favorite sites and everyday tabs. It builds on [Cra](https://github.com/VictorKildahl/cra),
+favorite sites and everyday tabs. It builds on [Cra](https://github.com/crabrowser/cra),
 using a native Swift interface and a bundled Chromium engine. It has its own application identity,
 storage folder and signed update feed.
 
@@ -130,6 +130,9 @@ eight-hour and manual checks remain as fallbacks. Delivery has no deadline guara
 Only changed source, engine or signing policy triggers a new build. Installation requires
 your action by default.
 
+Maintenance resolves Cra by GitHub repository ID so it can follow renames and transfers.
+It rejects a replacement archive if the same engine version and revision has a different SHA-256 digest.
+
 Maintenance checks Cra's stable arm64 framework and the engine pinned on its main
 branch. A separate engine can qualify before Cra ships an app when its Chromium
 version matches Google's latest regular Mac desktop security bulletin. Limited
@@ -230,7 +233,7 @@ Report reproducible problems through [Issues](https://github.com/hyunchanwi/Spac
 Include the app version, macOS version and steps, with personal URLs and account details
 removed. See [SECURITY.md](SECURITY.md) for sensitive reports.
 
-SpaceTab builds on [Victor Kildahl's Cra](https://github.com/VictorKildahl/cra),
+SpaceTab builds on [Victor Kildahl's Cra](https://github.com/crabrowser/cra),
 [Chromium / CEF](https://bitbucket.org/chromiumembedded/cef), and
 [Sparkle](https://sparkle-project.org). Upstream licenses and notices are included in the
 app. Public maintenance tooling is MIT licensed; see [LICENSE](LICENSE) and
