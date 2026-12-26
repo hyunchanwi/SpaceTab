@@ -31,6 +31,8 @@ for marker in ('unable to type-check', 'invalid manifest', 'no such file', 'not 
     if marker in text:
         print('Build diagnostic:', marker)
 for line in lines:
+    if re.fullmatch(r'Fetch stage=[123] http=\d{1,3} code=-?\d{1,3} attempt=[123] wait=\d{1,3}', line):
+        print(line)
     m = re.fullmatch(r'Stage failure ([a-z0-9.-]+\.sh):(\d{1,4}) code=(\d{1,3})', line)
     if m:
         print('Build step:', hashlib.sha256(m[1].encode()).hexdigest()[:12], int(m[2]), int(m[3]))

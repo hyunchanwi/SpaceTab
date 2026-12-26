@@ -58,6 +58,7 @@ jobs:
       - name: Controller regression tests
         run: |
           python3 scripts/test_capacity_retry.py
+          python3 scripts/test_release_fetch.py
           python3 scripts/test_maintenance.py
           python3 scripts/test_engine_watch.py
           python3 scripts/test_signing.py
@@ -86,6 +87,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Confirm public engine repository on the assigned Mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          from release_fetch import fetch
+          fetch(1, 'https://api.github.com/repositories/1432442426',
+                Path(os.environ['RUNNER_TEMP'])/'engine-repository.json', token=os.environ.pop('GH_TOKEN'))
+          PY
       - name: Fetch candidate source and discard its credential
         env:
           SOURCE_DEPLOY_KEY: ${{ secrets.SOURCE_DEPLOY_KEY }}
@@ -101,6 +114,7 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           BUILD: ${{ needs.plan.outputs.build }}
+          SPACETAB_VERIFIED_REPOSITORY: ${{ runner.temp }}/engine-repository.json
         run: bash scripts/build.sh "$RUNNER_TEMP/source"
       - name: Persistent identity and isolated Keychain regression check
         env:
@@ -187,7 +201,7 @@ jobs:
           path: dist
       - name: Fetch pinned signature tool
         run: |
-          curl -fL --retry 3 -o "$RUNNER_TEMP/sparkle.tar.xz" https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz
+          python3 scripts/release_fetch.py 3 https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz "$RUNNER_TEMP/sparkle.tar.xz"
           echo "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27  $RUNNER_TEMP/sparkle.tar.xz" | shasum -a 256 -c -
           mkdir "$RUNNER_TEMP/sparkle"
           tar -xJf "$RUNNER_TEMP/sparkle.tar.xz" -C "$RUNNER_TEMP/sparkle"
