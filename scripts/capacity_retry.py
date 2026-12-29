@@ -2,12 +2,23 @@
 import json
 import os
 import subprocess
+import sys
+
+from recover_schedule import is_rehearsal
 
 MACS = ("xcode-27", "macos-26", "macos-15")
 STAGES = ("build", "sign", "verify-signed", "publish")
 NO_HOST = "The job was not acquired by Runner of type hosted even after multiple attempts"
 CAPACITY = "Due to capacity constraints, jobs targeting macOS arm64 runners"
 MAX_RETRIES = 2
+
+
+def latest_release(runs, commit):
+    for run in runs:
+        if commit and run.get("head_sha") == commit and is_rehearsal(run):
+            continue
+        return run["id"]
+    return None
 
 
 def retryable(jobs, annotations, runner, retries):
@@ -63,4 +74,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--latest-release"]:
+        print(latest_release(json.load(sys.stdin)["workflow_runs"], os.environ["GITHUB_SHA"]) or "")
+    else:
+        main()

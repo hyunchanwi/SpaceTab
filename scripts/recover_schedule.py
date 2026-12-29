@@ -10,11 +10,20 @@ REPO = "hyunchanwi/SpaceTab"
 WORKFLOW = "maintenance.yml"
 API = f"repos/{REPO}/actions/workflows/{WORKFLOW}"
 UTC = dt.timezone.utc
+REHEARSAL = "SpaceTab verification only"
+
+
+def is_rehearsal(run):
+    # This title is set by the workflow itself, never by a free-form input.
+    return (run.get("event") == "workflow_dispatch" and run.get("head_branch") == "main"
+            and run.get("display_title") == REHEARSAL
+            and run.get("path") == ".github/workflows/" + WORKFLOW
+            and (run.get("head_repository") or {}).get("full_name") == REPO)
 
 
 def decision(runs, now, grace):
     eligible = [r for r in runs if r["head_branch"] == "main"
-                and r["event"] in ("workflow_dispatch", "schedule")]
+                and r["event"] in ("workflow_dispatch", "schedule") and not is_rehearsal(r)]
     if not eligible:
         return False, "No baseline. Check the workflow history manually."
     if any(r["status"] != "completed" for r in eligible):

@@ -4,7 +4,15 @@ import os
 import subprocess
 import time
 
-from capacity_retry import MACS, MAX_RETRIES, STAGES, retryable
+from capacity_retry import MACS, MAX_RETRIES, STAGES, latest_release, retryable
+
+FORWARD_STEP = "Forward only the verified application archive"
+
+
+def forwarded_app(job):
+    return (job.get("conclusion") == "success" and
+            [step.get("conclusion") for step in job.get("steps", [])
+             if step.get("name") == FORWARD_STEP] == ["success"])
 
 
 def target(api, repo, commit, run_id, attempt):
@@ -15,15 +23,17 @@ def target(api, repo, commit, run_id, attempt):
                     head_branch="main", head_sha=commit, path=".github/workflows/maintenance.yml")
     if (any(run.get(k) != v for k, v in required.items())
             or run.get("head_repository", {}).get("full_name") != repo
+            or run.get("display_title") != "Browser maintenance"
             or run.get("event") not in ("schedule", "workflow_dispatch")):
         return None
     jobs = api(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")["jobs"]
     stages = {job["name"]: job for job in jobs}
-    if (len(stages) != len(jobs) or stages.get("build", {}).get("conclusion") != "success"
-            or not all(s in stages for s in STAGES)):
+    if len(stages) != len(jobs) or not all(s in stages for s in STAGES):
         return None
     stage = next((s for s in STAGES if stages[s]["conclusion"] != "success"), None)
     if stage is None:
+        return None
+    if stage == "build" and not forwarded_app(stages.get("select-builder", {})):
         return None
     job = stages[stage]
     labels = job.get("labels") or []
@@ -34,8 +44,8 @@ def target(api, repo, commit, run_id, attempt):
         return None
     if api("commits/main")["sha"] != commit:
         return None
-    latest = api("actions/workflows/maintenance.yml/runs?branch=main&per_page=1")["workflow_runs"]
-    if not latest or latest[0]["id"] != run_id:
+    history = api("actions/workflows/maintenance.yml/runs?branch=main&per_page=100")["workflow_runs"]
+    if latest_release(history, commit) != run_id:
         return None
     return int(job["id"]), stage, result[1]
 

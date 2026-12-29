@@ -2,6 +2,7 @@
 import datetime as dt
 import json
 import sys
+from recover_schedule import is_rehearsal
 
 
 def check(runs, now):
@@ -9,7 +10,7 @@ def check(runs, now):
         return now - dt.datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
 
     recent = [r for r in runs if r["head_branch"] == "main" and
-              r["event"] in ("schedule", "workflow_dispatch")]
+              r["event"] in ("schedule", "workflow_dispatch") and not is_rehearsal(r)]
     problems = []
     if not any(r["event"] == "schedule" and age(r) <= dt.timedelta(hours=12) for r in recent):
         problems.append("No scheduled check started in the last 12 hours.")

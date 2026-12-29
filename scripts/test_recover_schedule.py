@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import Mock
 
-from recover_schedule import decision, recover
+from recover_schedule import decision, recover, REHEARSAL, REPO
 
 
 class RecoveryTests(unittest.TestCase):
@@ -31,6 +31,14 @@ class RecoveryTests(unittest.TestCase):
     def test_empty_and_other_branches(self):
         self.assertFalse(decision([], self.now, 30)[0])
         self.assertTrue(decision([self.run_at(600), self.run_at(1, branch="dev")], self.now, 30)[0])
+
+    def test_rehearsal_does_not_reset_the_clock(self):
+        for status in ("in_progress", "completed"):
+            check = dict(self.run_at(1, status, "workflow_dispatch"), display_title=REHEARSAL,
+                         path=".github/workflows/maintenance.yml", head_repository={"full_name": REPO})
+            self.assertTrue(decision([self.run_at(600), check], self.now, 30)[0])
+            self.assertFalse(decision([self.run_at(600), dict(check, display_title="Browser maintenance")],
+                                      self.now, 30)[0])
 
     def test_disabled(self):
         call = self.api(state="disabled_manually")

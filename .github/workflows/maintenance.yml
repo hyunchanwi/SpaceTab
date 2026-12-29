@@ -1,4 +1,5 @@
 name: Browser maintenance
+run-name: ${{ inputs.check_only && 'SpaceTab verification only' || 'Browser maintenance' }}
 
 on:
   schedule:
@@ -283,11 +284,12 @@ jobs:
         run: python3 scripts/notify_release.py
 
   capacity-retry:
-    needs: [plan, build, sign, verify-signed, publish]
+    # An accepted app is retained by resume-mac.yml. Do not dispatch a second build.
+    needs: [plan, select-builder, build, sign, verify-signed, publish]
     if: >-
       always() && !inputs.check_only && github.ref == 'refs/heads/main' &&
       needs.plan.result == 'success' && needs.plan.outputs.changed == 'true' &&
-      needs.build.result != 'success'
+      needs.select-builder.outputs.route == 'github' && needs.build.result != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -318,7 +320,8 @@ jobs:
         run: |
           set -euo pipefail
           head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          latest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/maintenance.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0].id')
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/maintenance.yml/runs?branch=main&per_page=100" |
+            python3 scripts/capacity_retry.py --latest-release)
           if [[ "$latest" != "$GITHUB_RUN_ID" || "$head" != "$GITHUB_SHA" ]]; then
             echo "A newer run or revision superseded this retry." >> "$GITHUB_STEP_SUMMARY"
             exit 0

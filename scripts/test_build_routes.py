@@ -1,7 +1,17 @@
 import unittest
 from pathlib import Path
+from recover_schedule import REHEARSAL
+from resume_mac import FORWARD_STEP
 
 class Routes(unittest.TestCase):
+    def test_exclusive_capacity_handlers_and_run_marker(self):
+        text=(Path(__file__).resolve().parents[1]/'.github/workflows/maintenance.yml').read_text()
+        self.assertIn(f"inputs.check_only && '{REHEARSAL}' || 'Browser maintenance'", text)
+        self.assertEqual(text.count("- name: " + FORWARD_STEP), 1)
+        retry=text.split('\n  capacity-retry:\n')[1].split('\n  attention:\n')[0]
+        self.assertIn("needs.select-builder.outputs.route == 'github'",retry)
+        self.assertIn("scripts/capacity_retry.py --latest-release",retry)
+
     def test_rehearsal_cannot_publish_or_spawn_a_release(self):
         text=(Path(__file__).resolve().parents[1]/'.github/workflows/maintenance.yml').read_text()
         for stage in ('sign','publish','capacity-retry','attention'):

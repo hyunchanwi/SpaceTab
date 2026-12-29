@@ -146,11 +146,12 @@ An hourly Linux job requests a regular check after a missed interval and reports
 long queues or missing schedules. GitHub may delay both jobs. The maintainer can
 also check for missed runs independently. Disabled workflows require manual recovery.
 
-If GitHub cannot allocate a build Mac, maintenance tries another standard Mac image.
-After a successful build, an unassigned signing, verification or publication job can
-resume up to twice on alternate Mac images using the same run's artifacts. The retry
-requires an explicit allocation error and zero executed steps. Failed tests, a changed
-controller or a newer run stop automatic recovery.
+Maintenance first asks a private Apple silicon Mac to compile the app using a pinned
+browser engine. If that Mac cannot start within about 100 seconds, GitHub hosts the
+build. GitHub-hosted Macs still test, sign, verify and publish every release.
+If GitHub fails to assign a Mac before any step runs, maintenance can retry on
+two other standard Mac images. It reuses an accepted build from the same run.
+Failed tests, a changed controller or a newer release run stop automatic recovery.
 
 Application code signing and Sparkle's update signatures are separate checks. Builds run
 without application/update signing credentials; a separate publishing job signs artifacts
@@ -228,8 +229,8 @@ Snapshots can contain your full browsing profile. They stay on your Mac.
 Tab titles and URLs in local state are not all encrypted; cookies and saved passwords use
 a key from **Workshop Storage** in the macOS Keychain.
 
-Release archives are built from code on clean runners, not from the maintainer's live
-browsing profile. This repository does not include tabs, cookies, passwords or browsing
+Each build starts in a fresh working directory. Browser tests use temporary profiles.
+This repository does not include tabs, cookies, passwords or browsing
 backups. The app contacts sites you visit and services used by enabled features,
 including GitHub for update checks. Local Tidy grouping uses Apple's on-device model.
 

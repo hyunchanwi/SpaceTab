@@ -1,6 +1,7 @@
 import datetime as dt
 import unittest
 from check_schedule import check
+from recover_schedule import REHEARSAL, REPO
 
 
 class ScheduleTests(unittest.TestCase):
@@ -21,6 +22,12 @@ class ScheduleTests(unittest.TestCase):
 
     def test_no_history(self):
         self.assertTrue(check([], self.now))
+
+    def test_ignore_stalled_rehearsal_only(self):
+        trial = dict(self.run_at(3, "workflow_dispatch", "queued"), display_title=REHEARSAL,
+                     path=".github/workflows/maintenance.yml", head_repository={"full_name": REPO})
+        self.assertFalse(check([self.run_at(6), trial], self.now))
+        self.assertTrue(check([self.run_at(6), dict(trial, head_repository=None)], self.now))
 
 
 if __name__ == "__main__":

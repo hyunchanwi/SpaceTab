@@ -1,6 +1,7 @@
 import unittest
 import capacity_retry as cr
 import resume_mac
+from recover_schedule import REHEARSAL, REPO
 
 
 class RetryTests(unittest.TestCase):
@@ -67,20 +68,54 @@ class RetryTests(unittest.TestCase):
             job["conclusion"] = "success"
         self.assertIsNone(self.check())
 
-    def resume(self, *, attempt=1, latest=1, head="pinned", **override):
+    def resume(self, *, attempt=1, latest=1, head="pinned", newer=(), **override):
         repo = "hyunchanwi/SpaceTab"
         run = dict(id=1, run_attempt=attempt, status="completed", conclusion="failure",
                    path=".github/workflows/maintenance.yml", event="schedule", head_branch="main",
-                   head_sha="pinned", head_repository={"full_name": repo})
+                   head_sha="pinned", head_repository={"full_name": repo},
+                   display_title="Browser maintenance")
         run.update(override)
         routes = {
             "actions/runs/1": run,
             f"actions/runs/1/attempts/{attempt}/jobs?per_page=100": {"jobs": self.jobs},
             "check-runs/42/annotations": self.notes,
             "commits/main": {"sha": head},
-            "actions/workflows/maintenance.yml/runs?branch=main&per_page=1": {"workflow_runs": [{"id": latest}]},
+            "actions/workflows/maintenance.yml/runs?branch=main&per_page=100":
+                {"workflow_runs": [*newer, {"id": latest}]},
         }
         return resume_mac.target(routes.__getitem__, repo, "pinned", 1, attempt)
+
+    def test_first_hosted_check_reuses_only_an_accepted_mini_app(self):
+        step = dict(name=resume_mac.FORWARD_STEP, conclusion="success")
+        selector = dict(name="select-builder", conclusion="success", steps=[step])
+        self.jobs.append(selector)
+        for attempt in (1, 2):
+            self.assertEqual(self.resume(attempt=attempt), (42, "build", "macos-15"))
+        self.assertIsNone(self.resume(attempt=3))
+        self.assertIsNone(self.resume(event="workflow_dispatch", display_title=REHEARSAL))
+        self.assertIsNone(self.resume(display_title="unrecognized"))
+        for steps in ([], [step, step], [dict(step, conclusion="skipped")],
+                      [dict(step, conclusion="failure")], [dict(step, name="different")]):
+            selector["steps"] = steps
+            self.assertIsNone(self.resume())
+        selector.update(steps=[step], conclusion="failure")
+        self.assertIsNone(self.resume())
+        selector["conclusion"] = "success"
+        self.jobs[1]["steps"] = [dict(name="Set up job")]
+        self.assertIsNone(self.resume())
+
+    def test_only_ignore_proven_rehearsals_on_current_revision(self):
+        self.mark_unassigned(2)
+        run = dict(id=2, path=".github/workflows/maintenance.yml", event="workflow_dispatch",
+                   display_title=REHEARSAL, head_repository={"full_name": REPO},
+                   head_branch="main", head_sha="pinned")
+        self.assertEqual(self.resume(newer=[run]), (42, "sign", "macos-15"))
+        self.assertIsNone(cr.latest_release([run], "pinned"))
+        self.assertIsNone(cr.latest_release([], "pinned"))
+        for fields in (dict(display_title="Browser maintenance"), dict(head_sha="other"),
+                       dict(head_repository=None), dict(head_repository={"full_name": "other/repo"}),
+                       dict(event="schedule"), dict(path="other.yml"), dict(head_branch="dev")):
+            self.assertIsNone(self.resume(newer=[run, dict(run, **fields)]))
 
     def test_resume_only_after_a_successful_build(self):
         self.assertIsNone(self.resume())

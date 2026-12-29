@@ -10,7 +10,7 @@ SpaceTab uses two independent signatures:
 ## Pipeline
 
 1. **Planning** runs roughly every six hours. Each check resolves Cra's stable release and main branch to commits, reads the two engine pins as plain text, and verifies the arm64 asset URL and SHA-256 metadata. The engine tag can be marked as a prerelease. The digest binds the download to that asset. It cannot independently establish authorship. The controller never executes the upstream build script or merges upstream app code.
-2. **Test/build:** run native/model checks, build an ad-hoc intermediate artifact, and check isolated launch, quit and restore. This job has no publishing token or real app/update signing key. A separate test identity verifies code-signing and Keychain continuity.
+2. **Build and test**. A private Apple silicon worker compiles the application against the pinned engine in a new directory. If the worker is unavailable or cannot start within about 100 seconds, a GitHub-hosted Mac builds the app. The controller checks each returned archive against the request, workflow revision, digests and release plan. A compilation error or an invalid archive stops the release. A GitHub-hosted Mac checks the bundle, runs model and native tests, and tests isolated launch, quit and restore. The build and test jobs have no publishing token or app/update signing key. A separate test identity verifies code-signing and Keychain continuity.
 3. **Sign:** validate the artifact bundle identifier, version, feed URL, update key and ZIP paths. Import the pinned app-signing identity into a temporary Keychain. Sign nested code from the inside out, then verify strictly. The browser is never run in the signing job.
 4. **Notarize, when configured:** Developer ID mode additionally requires Apple notarization, ticket stapling and Gatekeeper assessment. Personal mode never claims notarization.
 5. **Verify signed app:** on a fresh runner without app/update signing credentials or release-write permission, validate the final certificate and run isolated launch, quit, restore and browser origin/profile/TLS boundary checks on the signed app.
@@ -44,13 +44,18 @@ every fix. Incomplete metadata or an outstanding gap is reported separately
 from the publication result. A missing compatible framework still requires
 waiting for upstream or building a separate engine.
 
-If GitHub reports both Mac capacity exhaustion and an unassigned host before the
-first step, the controller waits 30 minutes and dispatches a fresh plan on the
-next free standard Apple silicon image (xcode-27, macos-26, macos-15, in rotation). There are at most two
-automatic retries per cycle. A newer main commit or maintenance run supersedes a
-pending retry. All three images can be affected by the same capacity shortage.
-A manual cancellation, an executed step, a failed test, or a signature error
-does not qualify. All release checks run again on the new candidate.
+An explicit GitHub Mac allocation error with zero executed steps permits up to
+two retries on alternate standard Apple silicon images. When an accepted app
+archive is already available, the controller waits one minute and rechecks the
+failed job before resuming that stage with the same run's artifacts. When the
+hosted build itself never started, it waits two minutes before requesting a
+fresh plan. All three images can be affected by the same capacity shortage.
+A manual cancellation, failed test or signature error stops the retry.
+
+A new main commit or a newer release run supersedes pending retries.
+Verification-only runs on the same revision have a separate queue and title.
+They skip signing and publication, never trigger release recovery and do not
+reset the maintenance clock.
 
 An hourly Linux workflow checks for missed runs. After 6 hours and 30 minutes
 without a scheduled or dispatched check on main, it checks the queue again and
