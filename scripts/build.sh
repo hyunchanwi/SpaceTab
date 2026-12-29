@@ -45,12 +45,30 @@ for fingerprint, number in sorted(seen)[:20]:
     print('Browser failure location fingerprint:', fingerprint, 'line:', number)
 PY
 }
-echo 'Building the release application before the full test suite.'
-if ! CRA_WORKSHOP_RELEASE=1 CRA_VERSION="$VERSION" CRA_BUILD="$BUILD" bash scripts/build-workshop.sh release > "$LOG" 2>&1; then
-  echo 'Release build failed. No update will be published.'
-  report_locations
-  exit 1
-fi
+case "${APP_BUILD_ROUTE:-github}" in
+  mini)
+    echo 'Verifying the external application before any execution.'
+    python3 -B - "$ROOT" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+sys.path.insert(0, str(root / 'scripts'))
+import publish
+publish.validate(root / 'prebuilt/Arc-Workshop.zip', json.loads((root / 'plan.json').read_text()))
+PY
+    test ! -e build
+    mkdir build
+    ditto -x -k "$ROOT/prebuilt/Arc-Workshop.zip" build
+    ;;
+  github)
+    echo 'Building on the hosted Mac before the full test suite.'
+    if ! CRA_WORKSHOP_RELEASE=1 CRA_VERSION="$VERSION" CRA_BUILD="$BUILD" bash scripts/build-workshop.sh release > "$LOG" 2>&1; then
+      echo 'Release build failed. No update will be published.'
+      report_locations
+      exit 1
+    fi
+    ;;
+  *) echo 'Unknown build route.'; exit 1 ;;
+esac
 codesign --verify --deep --strict 'build/SpaceTab.app'
 echo 'Checking launch, clean quit and restored state on an isolated profile.'
 if ! bash Tests/smoke-launch.sh 'build/SpaceTab.app' > "$LOG" 2>&1; then
@@ -73,5 +91,9 @@ if ! python3 Tests/update-signature-security.py > "$LOG" 2>&1; then
   echo 'Update signature security checks failed. No update will be published.'; exit 1
 fi
 mkdir -p "$ROOT/dist"
-ditto -c -k --keepParent 'build/SpaceTab.app' "$ROOT/dist/Arc-Workshop.zip"
+if [[ "${APP_BUILD_ROUTE:-github}" == mini ]]; then
+  cp "$ROOT/prebuilt/Arc-Workshop.zip" "$ROOT/dist/Arc-Workshop.zip"
+else
+  ditto -c -k --keepParent 'build/SpaceTab.app' "$ROOT/dist/Arc-Workshop.zip"
+fi
 echo 'Release archive built and code-sign structure verified.'

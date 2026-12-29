@@ -9,6 +9,10 @@ on:
         description: Build even if upstream has not changed
         type: boolean
         default: false
+      check_only:
+        description: Test the actual build route and checks without signing or publishing
+        type: boolean
+        default: false
       mac:
         description: Standard Apple silicon runner
         type: choice
@@ -58,6 +62,8 @@ jobs:
       - name: Controller regression tests
         run: |
           python3 scripts/test_capacity_retry.py
+          python3 scripts/test_mini_route.py
+          python3 scripts/test_build_routes.py
           python3 scripts/test_release_fetch.py
           python3 scripts/test_maintenance.py
           python3 scripts/test_engine_watch.py
@@ -70,7 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_DEPLOY_KEY: ${{ secrets.SOURCE_DEPLOY_KEY }}
           RUN_NUMBER: ${{ github.run_number }}
-          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force && '1' || '' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force || inputs.check_only) && '1' || '' }}
         run: bash scripts/source.sh plan "$RUNNER_TEMP/source"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -78,9 +84,40 @@ jobs:
           path: plan.json
           retention-days: 3
 
-  build:
+  select-builder:
     needs: plan
     if: needs.plan.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      route: ${{ steps.select.outputs.route }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: maintenance-plan
+      - name: Request app compilation or choose a hosted Mac
+        id: select
+        env:
+          MINI_APP_ID: ${{ secrets.MINI_APP_ID }}
+          MINI_APP_KEY: ${{ secrets.MINI_APP_KEY }}
+          MINI_WORKFLOW_SHA: '4e2e484c64ee42ac9b8b9561fd709c4e8f7e82a5'
+        run: python3 -B scripts/mini_route.py
+      - name: Forward only the verified application archive
+        if: steps.select.outputs.route == 'mini'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: compiled-app
+          path: dist/Arc-Workshop.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  build:
+    needs: [plan, select-builder]
+    if: needs.plan.outputs.changed == 'true' && (needs.select-builder.outputs.route == 'mini' || needs.select-builder.outputs.route == 'github')
     runs-on: ${{ needs.plan.outputs.mac }}
     timeout-minutes: 45
     steps:
@@ -110,8 +147,18 @@ jobs:
           if [[ -z "$XCODE" && -d /Applications/Xcode_26.3.app ]]; then XCODE=/Applications/Xcode_26.3.app; fi
           if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE/Contents/Developer"; fi
           xcodebuild -version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.select-builder.outputs.route == 'mini'
+        with:
+          name: compiled-app
+          path: prebuilt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.select-builder.outputs.route == 'mini'
+        with:
+          name: maintenance-plan
       - name: Tests, release build and isolated launch/restore check
         env:
+          APP_BUILD_ROUTE: ${{ needs.select-builder.outputs.route }}
           VERSION: ${{ needs.plan.outputs.version }}
           BUILD: ${{ needs.plan.outputs.build }}
           SPACETAB_VERIFIED_REPOSITORY: ${{ runner.temp }}/engine-repository.json
@@ -129,6 +176,7 @@ jobs:
 
   sign:
     needs: [plan, build]
+    if: success() && !inputs.check_only
     runs-on: ${{ github.run_attempt == '2' && needs.plan.outputs.secondMac || github.run_attempt == '3' && needs.plan.outputs.thirdMac || needs.plan.outputs.mac }}
     timeout-minutes: 40
     steps:
@@ -181,6 +229,7 @@ jobs:
         run: bash scripts/verify-signed.sh "$RUNNER_TEMP/source"
 
   publish:
+    if: success() && !inputs.check_only
     outputs:
       signal: ${{ steps.notify.outcome }}
     needs: [plan, verify-signed]
@@ -235,7 +284,7 @@ jobs:
   capacity-retry:
     needs: [plan, build, sign, verify-signed, publish]
     if: >-
-      always() && github.ref == 'refs/heads/main' &&
+      always() && !inputs.check_only && github.ref == 'refs/heads/main' &&
       needs.plan.result == 'success' && needs.plan.outputs.changed == 'true' &&
       needs.build.result != 'success'
     runs-on: ubuntu-latest
@@ -277,7 +326,7 @@ jobs:
 
   attention:
     needs: [plan, build, sign, verify-signed, publish]
-    if: always()
+    if: always() && !inputs.check_only
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
