@@ -29,6 +29,10 @@ ARCHIVE = "Arc-Workshop.zip"
 STEP = "Build application on external storage"
 
 
+class AlreadyFinished(Exception):
+    """The run may have finished while the scheduler was cancelling it."""
+
+
 class Unavailable(Exception):
     """No usable worker or transport. Never trust a partial response."""
 
@@ -60,6 +64,8 @@ class GitHub:
             return self.http.open(req, timeout=20)
         except urllib.error.HTTPError as error:
             with error:
+                if error.code == 409 and path.endswith("/cancel"):
+                    raise AlreadyFinished() from None
                 if error.code in (401, 403, 404, 408, 429) or error.code >= 500 or (mint and error.code == 422):
                     raise Unavailable("private API unavailable") from None
                 # Only the archive endpoint can hand off to short-lived signed storage.
@@ -155,6 +161,20 @@ def request_inputs(plan):
     return {**{k: plan[k] for k in fields}, "request": secrets.token_hex(16)}
 
 
+def complete(client, run, run_id, title, pin):
+    require(run["id"] == run_id and run["display_title"] == title and run["run_attempt"] == 1
+            and run["event"] == "workflow_dispatch" and run["path"] == WORKFLOW
+            and run["head_branch"] == "main" and run["head_sha"] == pin
+            and all(run[key]["full_name"] == REPO and run[key]["private"] is True
+                    for key in ("repository", "head_repository")))
+    if run["status"] == "completed":
+        if run["conclusion"] in ("failure", "abandoned") and interrupted(client, run_id):
+            raise Unavailable("assigned builder abandoned")
+        require(run["conclusion"] == "success")
+        return True
+    return False
+
+
 def wait_for_run(client, inputs, pin):
     repo = client.call("")
     require(repo["full_name"] == REPO and repo["private"] is True)
@@ -175,15 +195,7 @@ def wait_for_run(client, inputs, pin):
             run_id = matches[0]["id"]
         require(type(run_id) is int and run_id > 0)
         run = client.call(f"/actions/runs/{run_id}")
-        require(run["id"] == run_id and run["display_title"] == title and run["run_attempt"] == 1
-                and run["event"] == "workflow_dispatch" and run["path"] == WORKFLOW
-                and run["head_branch"] == "main" and run["head_sha"] == pin
-                and all(run[key]["full_name"] == REPO and run[key]["private"] is True
-                        for key in ("repository", "head_repository")))
-        if run["status"] == "completed":
-            if run["conclusion"] in ("failure", "abandoned") and interrupted(client, run_id):
-                raise Unavailable("assigned builder abandoned")
-            require(run["conclusion"] == "success")
+        if complete(client, run, run_id, title, pin):
             return run_id
         if not started and run["status"] == "in_progress":
             jobs = client.call(f"/actions/runs/{run_id}/attempts/1/jobs")["jobs"]
@@ -193,7 +205,15 @@ def wait_for_run(client, inputs, pin):
                 print("Private application build started.", flush=True)
         time.sleep(10 if started else 5)
     if run_id is not None:
-        client.call(f"/actions/runs/{run_id}/cancel", {})
+        try:
+            client.call(f"/actions/runs/{run_id}/cancel", {})
+        except AlreadyFinished:
+            try:
+                final = client.call(f"/actions/runs/{run_id}")
+            except (Unavailable, urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException):
+                raise ValueError("Unconfirmed final status") from None
+            require(complete(client, final, run_id, title, pin))
+            return run_id
     raise Unavailable("build deadline" if started else "no worker within queue deadline")
 
 

@@ -28,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: workshop-maintenance
+  group: ${{ inputs.check_only && 'workshop-app-rehearsal' || 'workshop-maintenance' }}
   cancel-in-progress: false
 
 jobs:
@@ -103,7 +103,7 @@ jobs:
         env:
           MINI_APP_ID: ${{ secrets.MINI_APP_ID }}
           MINI_APP_KEY: ${{ secrets.MINI_APP_KEY }}
-          MINI_WORKFLOW_SHA: '4e2e484c64ee42ac9b8b9561fd709c4e8f7e82a5'
+          MINI_WORKFLOW_SHA: '0752ee92b0445745a5c07ada1df27826e0679ad9'
         run: python3 -B scripts/mini_route.py
       - name: Forward only the verified application archive
         if: steps.select.outputs.route == 'mini'

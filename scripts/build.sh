@@ -55,6 +55,12 @@ sys.path.insert(0, str(root / 'scripts'))
 import publish
 publish.validate(root / 'prebuilt/Arc-Workshop.zip', json.loads((root / 'plan.json').read_text()))
 PY
+    # The hosted tests need the pinned Sparkle utilities even if this Mac did not compile.
+    if ! bash scripts/fetch-sparkle.sh > "$LOG" 2>&1; then
+      echo 'Verified Sparkle test tooling unavailable.'
+      report_locations
+      exit 1
+    fi
     test ! -e build
     mkdir build
     ditto -x -k "$ROOT/prebuilt/Arc-Workshop.zip" build
@@ -73,7 +79,7 @@ codesign --verify --deep --strict 'build/SpaceTab.app'
 echo 'Checking launch, clean quit and restored state on an isolated profile.'
 if ! bash Tests/smoke-launch.sh 'build/SpaceTab.app' > "$LOG" 2>&1; then
   echo 'Isolated launch/restore check failed. No update will be published.'
-  python3 scripts/launch_diagnostics.py "$LOG"
+  python3 "$ROOT/scripts/launch_diagnostics.py" "$LOG"
   exit 1
 fi
 if grep -q '^Smoke: Chromium pipe unavailable before' "$LOG"; then

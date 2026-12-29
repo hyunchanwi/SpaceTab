@@ -15,6 +15,7 @@ class Routes(unittest.TestCase):
         self.assertEqual(text.count('secrets.MINI_APP_KEY'),1)
         self.assertNotIn('runs-on: self-hosted',text)
         script=Path(__file__).with_name('build.sh').read_text()
+        self.assertIn('bash scripts/fetch-sparkle.sh', script.split('  mini)')[1].split('  github)')[0])
         for gate in ('codesign --verify','Tests/smoke-launch.sh','scripts/test.sh','Tests/workshop-storage-name-tests.py','Tests/update-signature-security.py'):
             self.assertGreater(script.index(gate),script.index('\nesac\n'))
 

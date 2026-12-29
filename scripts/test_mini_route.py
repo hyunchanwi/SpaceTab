@@ -98,6 +98,25 @@ class RouteTests(unittest.TestCase):
                 self.dispatch()
         self.assertTrue(self.worker.cancelled)
 
+    def test_completion_while_cancelling_must_be_verified(self):
+        for original in ("success", "failure", "cancelled", "wrong-sha"):
+            worker = self.worker = Worker()
+            worker.run.update(status="queued", conclusion=None)
+            back = worker.call
+            def call(path, *args):
+                if path.endswith("/cancel"):
+                    worker.run.update(status="completed", conclusion=original)
+                    if original=="wrong-sha":
+                        worker.run.update(conclusion="success", head_sha="f"*40)
+                    raise mr.AlreadyFinished()
+                return back(path, *args)
+            with patch.object(worker, "call", side_effect=call), patch.object(mr.time, "monotonic", side_effect=[0, 1, 101]), patch.object(mr.time, "sleep"):
+                if original=="success":
+                    self.assertEqual(self.dispatch(), "mini")
+                else:
+                    with self.assertRaises(ValueError):
+                        self.dispatch()
+
     def test_lost_assigned_worker_timeout(self):
         self.worker.run.update(status="in_progress", conclusion=None)
         with patch.object(mr.time, "monotonic", side_effect=[0, 1, 2, 1503]), patch.object(mr.time, "sleep"):
