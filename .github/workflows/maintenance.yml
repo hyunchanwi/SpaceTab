@@ -118,7 +118,8 @@ jobs:
   build:
     needs: [plan, select-builder]
     if: needs.plan.outputs.changed == 'true' && (needs.select-builder.outputs.route == 'mini' || needs.select-builder.outputs.route == 'github')
-    runs-on: ${{ needs.plan.outputs.mac }}
+    # Preserve an accepted external ZIP on a job retry, but try another Mac image.
+    runs-on: ${{ github.run_attempt == '2' && needs.plan.outputs.secondMac || github.run_attempt == '3' && needs.plan.outputs.thirdMac || needs.plan.outputs.mac }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

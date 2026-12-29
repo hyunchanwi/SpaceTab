@@ -8,6 +8,13 @@ class Routes(unittest.TestCase):
             job=text.split('\n  '+stage+':\n')[1].split('    runs-on:')[0]
             self.assertIn('!inputs.check_only',job)
 
+    def test_all_mac_jobs_rotate_on_rerun(self):
+        text=(Path(__file__).resolve().parents[1]/'.github/workflows/maintenance.yml').read_text()
+        for stage in ('build','sign','verify-signed','publish'):
+            job=text.split('\n  '+stage+':\n')[1].split('    steps:')[0]
+            self.assertIn("github.run_attempt == '2' && needs.plan.outputs.secondMac",job)
+            self.assertIn("github.run_attempt == '3' && needs.plan.outputs.thirdMac",job)
+
     def test_release_gates_preserved(self):
         text=(Path(__file__).resolve().parents[1]/'.github/workflows/maintenance.yml').read_text()
         for gate in ('needs: [plan, select-builder]', 'needs: [plan, build]', 'needs: [plan, sign]', 'needs: [plan, verify-signed]'):
