@@ -19,7 +19,7 @@ on:
         type: boolean
         default: false
       mac:
-        description: Standard Apple silicon runner
+        description: Standard Apple silicon runner for builds and app tests
         type: choice
         options: [xcode-27, macos-26, macos-15]
         default: xcode-27
@@ -200,9 +200,16 @@ jobs:
   sign:
     needs: [plan, build, source-tests]
     if: success() && !inputs.check_only && needs.build.result == 'success' && needs.source-tests.result == 'success'
-    runs-on: ${{ github.run_attempt == '2' && needs.plan.outputs.secondMac || github.run_attempt == '3' && needs.plan.outputs.thirdMac || needs.plan.outputs.mac }}
+    # Only sign prebuilt bytes here. Keep the ARM Macs for running the app.
+    # Match SIGN_MACS in capacity_retry.py, including on a partial rerun.
+    runs-on: ${{ github.run_attempt == '1' && 'macos-26-intel' || github.run_attempt == '2' && 'macos-26' || 'macos-15' }}
     timeout-minutes: 40
     steps:
+      - name: Check hosted signing environment before accessing credentials
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = macOS
+          echo "Signing host architecture: $(uname -m)"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -233,6 +240,10 @@ jobs:
     runs-on: ${{ github.run_attempt == '2' && needs.plan.outputs.secondMac || github.run_attempt == '3' && needs.plan.outputs.thirdMac || needs.plan.outputs.mac }}
     timeout-minutes: 15
     steps:
+      - name: Require a fresh hosted Apple silicon Mac for the signed app
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false

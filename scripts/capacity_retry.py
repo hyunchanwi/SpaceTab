@@ -7,6 +7,7 @@ import sys
 from recover_schedule import is_rehearsal
 
 MACS = ("xcode-27", "macos-26", "macos-15")
+SIGN_MACS = ("macos-26-intel", "macos-26", "macos-15")
 STAGES = ("build", "sign", "verify-signed", "publish")
 REQUIRED = ("plan", "select-builder", "source-tests", *STAGES)
 NO_HOST = "The job was not acquired by Runner of type hosted even after multiple attempts"
@@ -50,11 +51,19 @@ def failed_stage(jobs):
 
 
 def retryable(jobs, annotations, runner, retries):
-    if runner not in MACS or not 0 <= retries < MAX_RETRIES:
+    if not 0 <= retries < MAX_RETRIES:
         return None
     job = failed_stage(jobs)
     if (not job or job.get("runner_id") != 0 or job.get("runner_name")
             or job.get("steps") != [] or job.get("labels") != [runner]):
+        return None
+    if job["name"] == "sign":
+        if runner != SIGN_MACS[retries]:
+            return None
+        next_mac = SIGN_MACS[retries + 1]
+    elif runner in MACS:
+        next_mac = MACS[(MACS.index(runner) + 1) % len(MACS)]
+    else:
         return None
     notes = annotations(int(job["id"]))
     errors = [a["message"] for a in notes if a.get("annotation_level") == "failure"]
@@ -62,7 +71,7 @@ def retryable(jobs, annotations, runner, retries):
     # Only the explicit acquisition failure plus zero execution is sufficient.
     if errors != [NO_HOST]:
         return None
-    return job["name"], MACS[(MACS.index(runner) + 1) % len(MACS)]
+    return job["name"], next_mac
 
 
 def main():

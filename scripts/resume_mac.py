@@ -4,7 +4,7 @@ import os
 import subprocess
 import time
 
-from capacity_retry import MACS, MAX_RETRIES, REQUIRED, failed_stage, latest_release, retryable
+from capacity_retry import MAX_RETRIES, REQUIRED, failed_stage, latest_release, retryable
 
 FORWARD_STEP = "Forward only the verified application archive"
 
@@ -52,8 +52,9 @@ def target(api, repo, commit, run_id, attempt):
     if stage == "build" and not forwarded_app(next(j for j in jobs if j["name"] == "select-builder")):
         return None
     labels = job.get("labels") or []
-    if len(labels) != 1 or labels[0] not in MACS:
+    if len(labels) != 1:
         return None
+    # retryable checks the stage-specific label before reading any annotations.
     result = retryable(jobs, lambda i: api(f"check-runs/{i}/annotations"), labels[0], attempt - 1)
     if not result or result[0] != stage:
         return None

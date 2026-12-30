@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from recover_schedule import REHEARSAL
 from resume_mac import FORWARD_STEP
+from capacity_retry import MACS, SIGN_MACS
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / '.github/workflows/maintenance.yml').read_text()
@@ -41,10 +42,32 @@ class Routes(unittest.TestCase):
 
     def test_all_mac_jobs_rotate_on_rerun(self):
         text=(Path(__file__).resolve().parents[1]/'.github/workflows/maintenance.yml').read_text()
-        for stage in ('source-tests','build','sign','verify-signed','publish'):
+        for stage in ('source-tests','build','verify-signed','publish'):
             job=text.split('\n  '+stage+':\n')[1].split('    steps:')[0]
             self.assertIn("github.run_attempt == '2' && needs.plan.outputs.secondMac",job)
             self.assertIn("github.run_attempt == '3' && needs.plan.outputs.thirdMac",job)
+            self.assertNotIn('intel',job)
+        self.assertEqual(SIGN_MACS, ('macos-26-intel','macos-26','macos-15'))
+        self.assertNotIn(SIGN_MACS[0], MACS)
+        self.assertIn("runs-on: ${{ github.run_attempt == '1' && '%s' || github.run_attempt == '2' && '%s' || '%s' }}" % SIGN_MACS,
+                      job_text('sign'))
+
+    def test_signing_host_never_runs_app_and_verification_stays_native(self):
+        self.assertEqual(WORKFLOW.count('macos-26-intel'),1)
+        sign=job_text('sign')
+        self.assertLess(sign.index('test "$RUNNER_ENVIRONMENT" = github-hosted'), sign.index('secrets.APP_SIGNING_P12'))
+        self.assertIn('python3 scripts/codesign_app.py dist/Arc-Workshop.zip plan.json',sign)
+        for action in ('secrets.SOURCE_DEPLOY_KEY','secrets.SPARKLE_PRIVATE_KEY','scripts/verify-signed.sh',
+                       'scripts/build.sh', 'contents: write', 'continue-on-error'):
+            self.assertNotIn(action,sign)
+        verify=job_text('verify-signed')
+        self.assertIn('test "$RUNNER_ENVIRONMENT" = github-hosted',verify)
+        self.assertIn('test "$(uname -m)" = arm64',verify)
+        for forbidden in ('APP_SIGNING','SPARKLE_PRIVATE_KEY','contents: write','continue-on-error'):
+            self.assertNotIn(forbidden,verify)
+        script=(ROOT/'scripts/verify-signed.sh').read_text()
+        self.assertLess(script.index('lipo -archs'), script.index('Tests/smoke-launch.sh'))
+        self.assertIn('codesign --verify --deep --strict',script)
 
     def test_release_gates_preserved(self):
         text=(Path(__file__).resolve().parents[1]/'.github/workflows/maintenance.yml').read_text()

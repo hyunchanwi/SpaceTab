@@ -27,7 +27,8 @@ class RetryTests(unittest.TestCase):
         # Model job allocation before the first step ran.
         for i, job in enumerate(self.jobs):
             job["conclusion"] = "success" if i < index else "skipped"
-        self.jobs[index].update(conclusion="cancelled", labels=["macos-26"],
+        label = "macos-26-intel" if self.jobs[index]["name"] == "sign" else "macos-26"
+        self.jobs[index].update(conclusion="cancelled", labels=[label],
                                 runner_id=0, runner_name="", steps=[], id=42)
 
     def check(self, runner="macos-26", retries=0):
@@ -36,7 +37,35 @@ class RetryTests(unittest.TestCase):
     def test_all_stages(self):
         for i, name in enumerate(cr.STAGES, 1):
             self.mark_unassigned(i)
-            self.assertEqual(self.check(), (name, "macos-15"))
+            if name == "sign":
+                self.assertEqual(self.check("macos-26-intel"), (name, "macos-26"))
+            else:
+                self.assertEqual(self.check(), (name, "macos-15"))
+
+    def test_intel_only_for_signing_and_only_on_initial_attempt(self):
+        for i,name in enumerate(cr.STAGES,1):
+            self.mark_unassigned(i)
+            self.jobs[i]["labels"]=["macos-26-intel"]
+            if name != "sign":
+                self.assertIsNone(self.check("macos-26-intel"))
+        self.mark_unassigned(1)
+        self.mark_source_unassigned()
+        self.assertEqual(self.check(), ("source-tests", "macos-15"))
+        self.source["labels"]=["macos-26-intel"]
+        self.assertIsNone(self.check("macos-26-intel"))
+
+    def test_signing_retry_order_and_real_failure(self):
+        self.mark_unassigned(2)
+        self.assertEqual(self.resume(), (42, "sign", "macos-26"))
+        self.assertIsNone(self.resume(attempt=2))
+        self.jobs[2]["steps"]=[{"name":"Import signing identity"}]
+        self.assertIsNone(self.resume())
+        self.jobs[2]["steps"]=[]
+        self.jobs[2]["labels"]=["macos-26"]
+        self.assertIsNone(self.resume())
+        self.assertEqual(self.resume(attempt=2), (42, "sign", "macos-15"))
+        self.jobs[2]["labels"]=["macos-15"]
+        self.assertIsNone(self.resume(attempt=3))
 
     def test_rotate_and_stop(self):
         self.jobs[1]["labels"] = ["macos-15"]
@@ -216,7 +245,7 @@ class RetryTests(unittest.TestCase):
         run = dict(id=2, path=".github/workflows/maintenance.yml", event="workflow_dispatch",
                    display_title=REHEARSAL, head_repository={"full_name": REPO},
                    head_branch="main", head_sha="pinned")
-        self.assertEqual(self.resume(newer=[run]), (42, "sign", "macos-15"))
+        self.assertEqual(self.resume(newer=[run]), (42, "sign", "macos-26"))
         self.assertIsNone(cr.latest_release([run], "pinned"))
         self.assertIsNone(cr.latest_release([], "pinned"))
         for fields in (dict(display_title="Browser maintenance"), dict(head_sha="other"),
@@ -228,7 +257,8 @@ class RetryTests(unittest.TestCase):
         self.assertIsNone(self.resume())
         for i in (2, 3, 4):
             self.mark_unassigned(i)
-            self.assertEqual(self.resume(), (42, cr.STAGES[i - 1], "macos-15"))
+            self.assertEqual(self.resume(), (42, cr.STAGES[i - 1], "macos-26" if i==2 else "macos-15"))
+            self.jobs[i]["labels"]=["macos-26"]
             self.assertEqual(self.resume(attempt=2), (42, cr.STAGES[i - 1], "macos-15"))
             self.assertIsNone(self.resume(attempt=3))
         self.jobs[4]["steps"] = [{"name": "Publish update"}]

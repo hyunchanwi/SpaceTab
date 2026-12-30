@@ -28,6 +28,9 @@ codesign --verify --deep --strict "$APP"
 CERT_SHA1=$(openssl x509 -inform DER -in signing/app-signing.cer -noout -fingerprint -sha1 | cut -d= -f2 | tr -d ':')
 codesign --verify -R "=certificate leaf = H\"$CERT_SHA1\"" "$APP"
 if [ "${WORKSHOP_ALLOW_LEGACY_APP_NAME:-0}" != 1 ]; then
+  # The app's architecture must not change when the signer runs on Intel.
+  test "$(lipo -archs "$APP/Contents/MacOS/Cra")" = arm64
+  echo 'Verified arm64-only SpaceTab executable on Apple silicon.'
   if ! xcrun swift "$SOURCE/Tests/VerifySpaceTabNames.swift" "$APP" > "$LOG" 2>&1; then
     echo 'Signed app display name check failed.'
     exit 1
