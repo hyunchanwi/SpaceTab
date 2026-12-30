@@ -49,23 +49,31 @@ PY
 # Only the source job needs the signature tool on the external build route.
 # The regular standalone invocation still runs both sets of checks.
 source_checks() {
+  local start=$SECONDS
   if ! bash scripts/fetch-sparkle.sh > "$LOG" 2>&1; then
     echo 'Verified Sparkle test tooling unavailable.'
     report_locations
     exit 1
   fi
   echo 'Running browser model, native harness and migration checks.'
-  if ! bash scripts/test.sh > "$LOG" 2>&1; then
+  # Only the standalone Swift harnesses read this variable. Build the
+  # same test executables with fewer compiler launches, one suite at a time.
+  local suite_start=$SECONDS
+  if ! CRA_TEST_SWIFTC_FLAGS='-whole-module-optimization -Onone' bash scripts/test.sh > "$LOG" 2>&1; then
     echo 'Browser tests failed. No source text or diagnostic archive is published.'
     report_locations
     exit 1
   fi
+  local suite_end=$SECONDS
+  printf 'Source checks: tooling=%ds suites=%ds groups=%d\n' \
+    "$((suite_start-start))" "$((suite_end-suite_start))" "$(grep -c '^==> ' "$LOG" || true)"
   python3 Tests/workshop-storage-name-tests.py > "$LOG" 2>&1
   echo 'Checking signed-update tampering with disposable keys.'
   if ! python3 Tests/update-signature-security.py > "$LOG" 2>&1; then
     echo 'Update signature security checks failed. No update will be published.'; exit 1
   fi
   echo 'Source, migration, storage and update signature checks passed.'
+  printf 'Storage and update signature checks: %ds\n' "$((SECONDS-suite_end))"
 }
 
 case "$PART" in

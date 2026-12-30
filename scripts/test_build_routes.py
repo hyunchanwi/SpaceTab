@@ -106,19 +106,25 @@ class Routes(unittest.TestCase):
                 f=root/path
                 f.parent.mkdir(exist_ok=True)
                 if path.endswith('.sh'):
-                    f.write_text('echo "$0" >> calls\necho PRIVATE-TEST-OUTPUT\n[ "$FAIL" != "$0" ]\n')
+                    expected = '-whole-module-optimization -Onone' if path == 'scripts/test.sh' else ''
+                    f.write_text('echo "$0" >> calls\necho PRIVATE-TEST-OUTPUT\n'
+                                 f'[ "${{CRA_TEST_SWIFTC_FLAGS-}}" = "{expected}" ] || exit 2\n'
+                                 'echo "==> PRIVATE-TEST-OUTPUT"\n[ "$FAIL" != "$0" ]\n')
                 else:
-                    f.write_text("import os,sys\nwith open('calls','a') as f: print(sys.argv[0],file=f)\n"
+                    f.write_text("import os,sys\nassert not os.environ.get('CRA_TEST_SWIFTC_FLAGS')\n"
+                                 "with open('calls','a') as f: print(sys.argv[0],file=f)\n"
                                  "print('PRIVATE-TEST-OUTPUT')\nsys.exit(os.environ['FAIL']==sys.argv[0])\n")
             for fail in targets+['']:
                 with self.subTest(fail=fail):
                     calls.write_text('')
                     r=subprocess.run(['bash',str(ROOT/'scripts/build.sh'),name,'source-tests'],
-                                     env=dict(os.environ, RUNNER_TEMP=name, FAIL=fail),
+                                     env=dict(os.environ, RUNNER_TEMP=name, FAIL=fail, CRA_TEST_SWIFTC_FLAGS=''),
                                      capture_output=True, text=True)
                     self.assertEqual(r.returncode == 0, not fail, r.stdout+r.stderr)
                     self.assertEqual(calls.read_text().splitlines(),targets[:targets.index(fail)+1] if fail else targets)
                     self.assertNotIn('PRIVATE-TEST-OUTPUT', r.stdout+r.stderr)
+                    if not fail:
+                        self.assertIn('groups=1', r.stdout)
                     self.assertFalse((root/'workshop-build.log').exists())
                     self.assertFalse((root/'build').exists())
 

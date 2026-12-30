@@ -124,6 +124,17 @@ class RouteTests(unittest.TestCase):
                 self.dispatch()
         self.assertTrue(self.worker.cancelled)
 
+    def test_faster_finish_poll_still_waits_for_completed_run(self):
+        self.worker.run.update(status="in_progress", conclusion=None)
+        def finish_on_third_poll(seconds):
+            if seconds == 4:
+                self.worker.run.update(status="completed", conclusion="success")
+        with patch.object(mr.time, "monotonic", side_effect=[0, 1, 2, 112, 530, 535]), \
+             patch.object(mr.time, "sleep", side_effect=finish_on_third_poll) as sleep:
+            self.assertEqual(self.dispatch(), "mini")
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [10, 10, 4])
+        self.assertFalse(self.worker.cancelled)
+
     def test_only_intentionally_skipped_preflight_can_omit_output(self):
         self.worker.missing = True
         with self.assertRaises(ValueError):

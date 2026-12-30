@@ -24,6 +24,7 @@ WORKFLOW = ".github/workflows/build.yml"
 API = f"https://api.github.com/repos/{REPO}"
 QUEUE_SECONDS = 100
 BUILD_SECONDS = 25 * 60
+FINISH_WINDOW_SECONDS = (150, 780)
 MAX_BYTES = 512 * 1024**2
 ARCHIVE = "Arc-Workshop.zip"
 STEP = "Build application on external storage"
@@ -183,7 +184,7 @@ def wait_for_run(client, inputs, pin):
     run_id = reply.get("workflow_run_id")
     title = "SpaceTab " + inputs["request"]
     started = False
-    while time.monotonic() < deadline:
+    while (now := time.monotonic()) < deadline:
         if run_id is None:
             # Older API versions return 204, so bind to the unique per-attempt title.
             listing = client.call("/actions/workflows/build.yml/runs?branch=main&event=workflow_dispatch&per_page=20")
@@ -203,7 +204,11 @@ def wait_for_run(client, inputs, pin):
                 started = True
                 deadline = time.monotonic() + BUILD_SECONDS
                 print("Private application build started.", flush=True)
-        time.sleep(10 if started else 5)
+        # Poll more closely near the usual completion time. Never accept
+        # an artifact until the pinned job finishes, including its cleanup.
+        elapsed = BUILD_SECONDS - (deadline - now)
+        near_finish = FINISH_WINDOW_SECONDS[0] <= elapsed <= FINISH_WINDOW_SECONDS[1]
+        time.sleep((4 if near_finish else 10) if started else 5)
     if run_id is not None:
         try:
             client.call(f"/actions/runs/{run_id}/cancel", {})
