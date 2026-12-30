@@ -3,6 +3,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SOURCE="$1"
+PART="${2:-all}"
 cd "$SOURCE"
 LOG="${RUNNER_TEMP:-/tmp}/workshop-build.log"
 trap 'rm -f "$LOG"' EXIT
@@ -45,6 +46,33 @@ for fingerprint, number in sorted(seen)[:20]:
     print('Browser failure location fingerprint:', fingerprint, 'line:', number)
 PY
 }
+# Only the source job needs the signature tool on the external build route.
+# The regular standalone invocation still runs both sets of checks.
+source_checks() {
+  if ! bash scripts/fetch-sparkle.sh > "$LOG" 2>&1; then
+    echo 'Verified Sparkle test tooling unavailable.'
+    report_locations
+    exit 1
+  fi
+  echo 'Running browser model, native harness and migration checks.'
+  if ! bash scripts/test.sh > "$LOG" 2>&1; then
+    echo 'Browser tests failed. No source text or diagnostic archive is published.'
+    report_locations
+    exit 1
+  fi
+  python3 Tests/workshop-storage-name-tests.py > "$LOG" 2>&1
+  echo 'Checking signed-update tampering with disposable keys.'
+  if ! python3 Tests/update-signature-security.py > "$LOG" 2>&1; then
+    echo 'Update signature security checks failed. No update will be published.'; exit 1
+  fi
+  echo 'Source, migration, storage and update signature checks passed.'
+}
+
+case "$PART" in
+  source-tests) source_checks; exit 0 ;;
+  app|all) ;;
+  *) echo 'Unknown build stage.'; exit 1 ;;
+esac
 case "${APP_BUILD_ROUTE:-github}" in
   mini)
     echo 'Verifying the external application before any execution.'
@@ -55,12 +83,6 @@ sys.path.insert(0, str(root / 'scripts'))
 import publish
 publish.validate(root / 'prebuilt/Arc-Workshop.zip', json.loads((root / 'plan.json').read_text()))
 PY
-    # The hosted tests need the pinned Sparkle utilities even if this Mac did not compile.
-    if ! bash scripts/fetch-sparkle.sh > "$LOG" 2>&1; then
-      echo 'Verified Sparkle test tooling unavailable.'
-      report_locations
-      exit 1
-    fi
     test ! -e build
     mkdir build
     ditto -x -k "$ROOT/prebuilt/Arc-Workshop.zip" build
@@ -85,16 +107,8 @@ fi
 if grep -q '^Smoke: Chromium pipe unavailable before' "$LOG"; then
   echo '::warning::Recovered from Chromium private pipe rejection before launch in the restore test.'
 fi
-echo 'Running browser model, native harness and migration checks.'
-if ! bash scripts/test.sh > "$LOG" 2>&1; then
-  echo 'Browser tests failed. No source text or diagnostic archive is published.'
-  report_locations
-  exit 1
-fi
-python3 Tests/workshop-storage-name-tests.py > "$LOG" 2>&1
-echo 'Checking signed-update tampering with disposable keys.'
-if ! python3 Tests/update-signature-security.py > "$LOG" 2>&1; then
-  echo 'Update signature security checks failed. No update will be published.'; exit 1
+if [[ "$PART" == all ]]; then
+  source_checks
 fi
 mkdir -p "$ROOT/dist"
 if [[ "${APP_BUILD_ROUTE:-github}" == mini ]]; then

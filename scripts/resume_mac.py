@@ -4,7 +4,7 @@ import os
 import subprocess
 import time
 
-from capacity_retry import MACS, MAX_RETRIES, STAGES, latest_release, retryable
+from capacity_retry import MACS, MAX_RETRIES, REQUIRED, failed_stage, latest_release, retryable
 
 FORWARD_STEP = "Forward only the verified application archive"
 
@@ -15,6 +15,24 @@ def forwarded_app(job):
              if step.get("name") == FORWARD_STEP] == ["success"])
 
 
+def attempt_jobs(api, run_id, attempt):
+    jobs = api(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")["jobs"]
+    # A targeted rerun may omit successful parents and the parallel sibling.
+    # Fill only the missing successes for this run. Never reuse a failure or
+    # infer that skipped downstream gates ran in the current attempt.
+    missing = set(REQUIRED) - {job["name"] for job in jobs}
+    if attempt > 1 and missing:
+        latest = api(f"actions/runs/{run_id}/jobs?filter=latest&per_page=100")["jobs"]
+        retained = [job for job in latest if job["name"] in missing]
+        # The latest-jobs endpoint can relabel retained successes as attempt 2.
+        if any(job.get("run_id") != run_id or job.get("run_attempt") not in (attempt - 1, attempt)
+               or job.get("status") != "completed" or job.get("conclusion") != "success"
+               for job in retained):
+            return []
+        jobs = jobs + retained
+    return jobs
+
+
 def target(api, repo, commit, run_id, attempt):
     if repo != "hyunchanwi/SpaceTab" or not 1 <= attempt <= MAX_RETRIES:
         return None
@@ -22,20 +40,17 @@ def target(api, repo, commit, run_id, attempt):
     required = dict(id=run_id, run_attempt=attempt, status="completed", conclusion="failure",
                     head_branch="main", head_sha=commit, path=".github/workflows/maintenance.yml")
     if (any(run.get(k) != v for k, v in required.items())
-            or run.get("head_repository", {}).get("full_name") != repo
+            or (run.get("head_repository") or {}).get("full_name") != repo
             or run.get("display_title") != "Browser maintenance"
             or run.get("event") not in ("schedule", "workflow_dispatch")):
         return None
-    jobs = api(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")["jobs"]
-    stages = {job["name"]: job for job in jobs}
-    if len(stages) != len(jobs) or not all(s in stages for s in STAGES):
+    jobs = attempt_jobs(api, run_id, attempt)
+    job = failed_stage(jobs)
+    if not job or job.get("run_id") != run_id or job.get("run_attempt") != attempt:
         return None
-    stage = next((s for s in STAGES if stages[s]["conclusion"] != "success"), None)
-    if stage is None:
+    stage = job["name"]
+    if stage == "build" and not forwarded_app(next(j for j in jobs if j["name"] == "select-builder")):
         return None
-    if stage == "build" and not forwarded_app(stages.get("select-builder", {})):
-        return None
-    job = stages[stage]
     labels = job.get("labels") or []
     if len(labels) != 1 or labels[0] not in MACS:
         return None

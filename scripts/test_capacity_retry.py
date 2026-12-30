@@ -1,4 +1,6 @@
+import json
 import unittest
+from unittest.mock import patch
 import capacity_retry as cr
 import resume_mac
 from recover_schedule import REHEARSAL, REPO
@@ -11,6 +13,15 @@ class RetryTests(unittest.TestCase):
         self.jobs = [dict(name="plan", conclusion="success")] + [
             dict(name=s, conclusion="skipped") for s in cr.STAGES]
         self.mark_unassigned(1)
+        self.selector = dict(name="select-builder", conclusion="success")
+        self.source = dict(name="source-tests", conclusion="success")
+
+    def graph(self):
+        return [*self.jobs, self.selector, self.source]
+
+    def mark_source_unassigned(self):
+        self.source = dict(self.jobs[1], name="source-tests")
+        self.jobs[1] = dict(name="build", conclusion="success")
 
     def mark_unassigned(self, index=1):
         # Model job allocation before the first step ran.
@@ -20,7 +31,7 @@ class RetryTests(unittest.TestCase):
                                 runner_id=0, runner_name="", steps=[], id=42)
 
     def check(self, runner="macos-26", retries=0):
-        return cr.retryable(self.jobs, lambda _: self.notes, runner, retries)
+        return cr.retryable(self.graph(), lambda _: self.notes, runner, retries)
 
     def test_all_stages(self):
         for i, name in enumerate(cr.STAGES, 1):
@@ -68,16 +79,20 @@ class RetryTests(unittest.TestCase):
             job["conclusion"] = "success"
         self.assertIsNone(self.check())
 
-    def resume(self, *, attempt=1, latest=1, head="pinned", newer=(), **override):
+    def resume(self, *, attempt=1, latest=1, head="pinned", newer=(), current=None, retained=(), **override):
         repo = "hyunchanwi/SpaceTab"
         run = dict(id=1, run_attempt=attempt, status="completed", conclusion="failure",
                    path=".github/workflows/maintenance.yml", event="schedule", head_branch="main",
                    head_sha="pinned", head_repository={"full_name": repo},
                    display_title="Browser maintenance")
         run.update(override)
+        if current is None:
+            current = self.graph()
+        attempt_jobs = [dict({"run_id": 1, "run_attempt": attempt}, **job) for job in current]
         routes = {
             "actions/runs/1": run,
-            f"actions/runs/1/attempts/{attempt}/jobs?per_page=100": {"jobs": self.jobs},
+            f"actions/runs/1/attempts/{attempt}/jobs?per_page=100": {"jobs": attempt_jobs},
+            "actions/runs/1/jobs?filter=latest&per_page=100": {"jobs": [*retained, *attempt_jobs]},
             "check-runs/42/annotations": self.notes,
             "commits/main": {"sha": head},
             "actions/workflows/maintenance.yml/runs?branch=main&per_page=100":
@@ -88,7 +103,7 @@ class RetryTests(unittest.TestCase):
     def test_first_hosted_check_reuses_only_an_accepted_mini_app(self):
         step = dict(name=resume_mac.FORWARD_STEP, conclusion="success")
         selector = dict(name="select-builder", conclusion="success", steps=[step])
-        self.jobs.append(selector)
+        self.selector = selector
         for attempt in (1, 2):
             self.assertEqual(self.resume(attempt=attempt), (42, "build", "macos-15"))
         self.assertIsNone(self.resume(attempt=3))
@@ -103,6 +118,98 @@ class RetryTests(unittest.TestCase):
         selector["conclusion"] = "success"
         self.jobs[1]["steps"] = [dict(name="Set up job")]
         self.assertIsNone(self.resume())
+
+    def test_source_tests_only_resume_with_a_successful_parallel_build(self):
+        self.mark_source_unassigned()
+        for route in ("skipped", "success"):  # hosted build, accepted external build
+            self.selector["steps"] = [dict(name=resume_mac.FORWARD_STEP, conclusion=route)]
+            self.assertEqual(self.resume(), (42, "source-tests", "macos-15"))
+        self.assertIsNone(self.resume(latest=99))
+        self.assertIsNone(self.resume(event="workflow_dispatch", display_title=REHEARSAL))
+        self.assertIsNone(self.resume(conclusion="cancelled"))
+        self.assertIsNone(self.resume(attempt=3))
+        self.source["steps"] = [{"name": "Run source tests"}]
+        self.assertIsNone(self.resume())
+        self.source["steps"] = []
+        self.notes = [dict(annotation_level="failure", message="Cancelled by user")]
+        self.assertIsNone(self.resume())
+
+    def test_parallel_failures_cannot_trigger_either_handler(self):
+        self.selector["steps"] = [dict(name=resume_mac.FORWARD_STEP, conclusion="success")]
+        self.source = dict(self.jobs[1], name="source-tests", id=43)
+        for result in ("failure", "cancelled", "abandoned", "skipped", None):
+            self.source["conclusion"] = result
+            self.assertIsNone(self.check())
+            self.assertIsNone(self.resume())
+        self.jobs[1]["conclusion"] = "success"
+        self.source["conclusion"] = "failure"
+        self.selector["conclusion"] = "failure"
+        self.assertIsNone(self.check())
+        self.assertIsNone(self.resume())
+
+    def test_unassigned_source_tests_never_dispatch_another_build(self):
+        self.mark_source_unassigned()
+        env = dict(GITHUB_REPOSITORY=REPO, GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="1",
+                   MAC_RUNNER="macos-26", RETRIES="0")
+        responses = [json.dumps({"jobs": self.graph()}), json.dumps(self.notes)]
+        with patch.dict(cr.os.environ, env), patch("builtins.print"), \
+             patch.object(cr.subprocess, "check_output", side_effect=responses), \
+             patch("builtins.open") as output:
+            cr.main()
+            output.assert_not_called()
+
+    def test_require_complete_unambiguous_graph(self):
+        self.mark_unassigned(2)
+        self.assertIsNone(self.resume(current=self.jobs))  # legacy workflow without parallel checks
+        self.assertIsNone(self.resume(current=self.graph() + [self.source]))
+        self.assertIsNone(self.resume(current=self.jobs + [self.selector]))
+        self.assertIsNone(self.resume(current=self.jobs + [self.source]))
+        self.source["conclusion"] = "skipped"
+        self.assertIsNone(self.resume())
+
+    def test_second_attempt_reuses_only_proven_prior_successes(self):
+        self.mark_source_unassigned()
+        current = [self.source, *self.jobs[2:]]
+        retained = [dict(job, run_id=1, run_attempt=1, status="completed")
+                    for job in (self.jobs[0], self.selector, self.jobs[1])]
+        def retry():
+            return self.resume(attempt=2, current=current, retained=retained)
+        self.assertEqual(retry(), (42, "source-tests", "macos-15"))
+        with patch.dict(retained[-1], run_attempt=2):
+            self.assertEqual(retry(), (42, "source-tests", "macos-15"))
+        for invalid in (dict(run_id=9), dict(run_attempt=3), dict(status="in_progress"),
+                        dict(conclusion="failure"), dict(conclusion="skipped")):
+            with self.subTest(invalid=invalid), patch.dict(retained[-1], invalid):
+                self.assertIsNone(retry())
+        with patch.dict(self.source, run_attempt=1):
+            self.assertIsNone(retry())
+        with patch.dict(self.source, run_id=2):
+            self.assertIsNone(retry())
+        retained.pop()
+        self.assertIsNone(retry())
+
+    def test_partial_second_attempt_preserves_verified_sibling_and_build(self):
+        self.mark_unassigned(3)
+        retained = [dict(job, run_id=1, run_attempt=1, status="completed")
+                    for job in (*self.jobs[:3], self.selector, self.source)]
+        self.assertEqual(self.resume(attempt=2, current=self.jobs[3:], retained=retained),
+                         (42, "verify-signed", "macos-15"))
+        self.assertIsNone(self.resume(attempt=2, current=self.jobs[3:], retained=retained[:-1]))
+
+    def test_recheck_before_job_rerun(self):
+        env = dict(GITHUB_REPOSITORY=REPO, GITHUB_SHA="pinned", FAILED_RUN="1", FAILED_ATTEMPT="1")
+        source = (42, "source-tests", "macos-15")
+        for recheck in (None, (43, "source-tests", "macos-15"), source):
+            with patch.dict(resume_mac.os.environ, env), patch("builtins.print"), \
+                 patch.object(resume_mac.time, "sleep"), \
+                 patch.object(resume_mac, "target", side_effect=[source, recheck]), \
+                 patch.object(resume_mac.subprocess, "run") as run:
+                resume_mac.main()
+                if recheck == source:
+                    run.assert_called_once_with(["gh", "run", "rerun", "-R", REPO, "--job", "42"],
+                                                check=True, timeout=30)
+                else:
+                    run.assert_not_called()
 
     def test_only_ignore_proven_rehearsals_on_current_revision(self):
         self.mark_unassigned(2)

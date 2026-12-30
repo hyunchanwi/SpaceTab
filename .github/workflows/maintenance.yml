@@ -1,5 +1,5 @@
 name: Browser maintenance
-run-name: ${{ inputs.check_only && 'SpaceTab verification only' || 'Browser maintenance' }}
+run-name: ${{ (inputs.check_only || inputs.signed_rehearsal) && 'SpaceTab verification only' || 'Browser maintenance' }}
 
 on:
   schedule:
@@ -12,6 +12,10 @@ on:
         default: false
       check_only:
         description: Test the actual build route and checks without signing or publishing
+        type: boolean
+        default: false
+      signed_rehearsal:
+        description: Verify a signed build without publishing or sending notifications (check_only always skips signing)
         type: boolean
         default: false
       mac:
@@ -29,7 +33,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ inputs.check_only && 'workshop-app-rehearsal' || 'workshop-maintenance' }}
+  group: ${{ (inputs.check_only || inputs.signed_rehearsal) && 'workshop-app-rehearsal' || 'workshop-maintenance' }}
   cancel-in-progress: false
 
 jobs:
@@ -77,7 +81,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_DEPLOY_KEY: ${{ secrets.SOURCE_DEPLOY_KEY }}
           RUN_NUMBER: ${{ github.run_number }}
-          FORCE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force || inputs.check_only) && '1' || '' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force || inputs.check_only || inputs.signed_rehearsal) && '1' || '' }}
         run: bash scripts/source.sh plan "$RUNNER_TEMP/source"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -116,6 +120,27 @@ jobs:
           compression-level: 0
           retention-days: 1
 
+  # These tests use the same pinned commit as the compiler and need no application.
+  # Start them as soon as the plan exists, including during hosted fallback.
+  source-tests:
+    needs: plan
+    if: needs.plan.outputs.changed == 'true'
+    runs-on: ${{ github.run_attempt == '2' && needs.plan.outputs.secondMac || github.run_attempt == '3' && needs.plan.outputs.thirdMac || needs.plan.outputs.mac }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch candidate source and discard its credential
+        env:
+          SOURCE_DEPLOY_KEY: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          CANDIDATE: ${{ needs.plan.outputs.candidate }}
+        run: bash scripts/source.sh checkout "$RUNNER_TEMP/source"
+      - name: Select Xcode
+        run: bash scripts/select-xcode.sh
+      - name: Browser, migration, storage and update signature tests
+        run: bash scripts/build.sh "$RUNNER_TEMP/source" source-tests
+
   build:
     needs: [plan, select-builder]
     if: needs.plan.outputs.changed == 'true' && (needs.select-builder.outputs.route == 'mini' || needs.select-builder.outputs.route == 'github')
@@ -144,11 +169,7 @@ jobs:
           CANDIDATE: ${{ needs.plan.outputs.candidate }}
         run: bash scripts/source.sh checkout "$RUNNER_TEMP/source"
       - name: Select Xcode
-        run: |
-          XCODE=$(find /Applications -maxdepth 1 -name 'Xcode_27*.app' | sort | tail -1)
-          if [[ -z "$XCODE" && -d /Applications/Xcode_26.3.app ]]; then XCODE=/Applications/Xcode_26.3.app; fi
-          if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE/Contents/Developer"; fi
-          xcodebuild -version
+        run: bash scripts/select-xcode.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         if: needs.select-builder.outputs.route == 'mini'
         with:
@@ -158,13 +179,13 @@ jobs:
         if: needs.select-builder.outputs.route == 'mini'
         with:
           name: maintenance-plan
-      - name: Tests, release build and isolated launch/restore check
+      - name: Build or validate the application and check isolated launch and restore
         env:
           APP_BUILD_ROUTE: ${{ needs.select-builder.outputs.route }}
           VERSION: ${{ needs.plan.outputs.version }}
           BUILD: ${{ needs.plan.outputs.build }}
           SPACETAB_VERIFIED_REPOSITORY: ${{ runner.temp }}/engine-repository.json
-        run: bash scripts/build.sh "$RUNNER_TEMP/source"
+        run: bash scripts/build.sh "$RUNNER_TEMP/source" app
       - name: Persistent identity and isolated Keychain regression check
         env:
           WORKSHOP_SIGNING_INTEGRATION: '1'
@@ -177,8 +198,8 @@ jobs:
           retention-days: 3
 
   sign:
-    needs: [plan, build]
-    if: success() && !inputs.check_only
+    needs: [plan, build, source-tests]
+    if: success() && !inputs.check_only && needs.build.result == 'success' && needs.source-tests.result == 'success'
     runs-on: ${{ github.run_attempt == '2' && needs.plan.outputs.secondMac || github.run_attempt == '3' && needs.plan.outputs.thirdMac || needs.plan.outputs.mac }}
     timeout-minutes: 40
     steps:
@@ -205,7 +226,7 @@ jobs:
           name: signed-browser
           path: dist/*
           compression-level: 0
-          retention-days: 3
+          retention-days: ${{ inputs.signed_rehearsal && 1 || 3 }}
 
   verify-signed:
     needs: [plan, sign]
@@ -231,7 +252,7 @@ jobs:
         run: bash scripts/verify-signed.sh "$RUNNER_TEMP/source"
 
   publish:
-    if: success() && !inputs.check_only
+    if: success() && !inputs.check_only && !inputs.signed_rehearsal
     outputs:
       signal: ${{ steps.notify.outcome }}
     needs: [plan, verify-signed]
@@ -285,10 +306,11 @@ jobs:
 
   capacity-retry:
     # An accepted app is retained by resume-mac.yml. Do not dispatch a second build.
-    needs: [plan, select-builder, build, sign, verify-signed, publish]
+    needs: [plan, select-builder, source-tests, build, sign, verify-signed, publish]
     if: >-
-      always() && !inputs.check_only && github.ref == 'refs/heads/main' &&
+      always() && !inputs.check_only && !inputs.signed_rehearsal && github.ref == 'refs/heads/main' &&
       needs.plan.result == 'success' && needs.plan.outputs.changed == 'true' &&
+      needs.source-tests.result == 'success' &&
       needs.select-builder.outputs.route == 'github' && needs.build.result != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -329,8 +351,8 @@ jobs:
           gh workflow run maintenance.yml --ref main -f "mac=$NEXT_MAC" -f "retries=$RETRY" -f "force=$FORCE"
 
   attention:
-    needs: [plan, build, sign, verify-signed, publish]
-    if: always() && !inputs.check_only
+    needs: [plan, select-builder, source-tests, build, sign, verify-signed, publish]
+    if: always() && !inputs.check_only && !inputs.signed_rehearsal
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -344,6 +366,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PLAN_RESULT: ${{ needs.plan.result }}
+          SOURCE_RESULT: ${{ needs.source-tests.result }}
+          BUILDER_RESULT: ${{ needs.select-builder.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           SIGN_RESULT: ${{ needs.sign.result }}
           VERIFY_RESULT: ${{ needs.verify-signed.result }}
@@ -384,7 +408,7 @@ jobs:
             echo
             echo "Engine selection ${ENGINE_CHANNEL:-legacy} · upstream engine ${STANDALONE_ENGINE:-unknown} · security bulletin ${SECURITY_CHROME:-unknown} · limited rollout ${EARLY_CHROME:-none} · lookup warnings ${ENGINE_WARNINGS:-none}"
             echo
-            echo "Plan $PLAN_RESULT / build $BUILD_RESULT / sign $SIGN_RESULT / signed verification $VERIFY_RESULT / publish $PUBLISH_RESULT / signal ${SIGNAL:-skipped}"
+            echo "Plan $PLAN_RESULT / source tests $SOURCE_RESULT / builder $BUILDER_RESULT / build $BUILD_RESULT / sign $SIGN_RESULT / signed verification $VERIFY_RESULT / publish $PUBLISH_RESULT / signal ${SIGNAL:-skipped}"
             echo
             echo "[Workflow run]($RUN_URL) · [Published releases](https://github.com/$GITHUB_REPOSITORY/releases)"
           } | tee "$RUNNER_TEMP/attention.md" >> "$GITHUB_STEP_SUMMARY"

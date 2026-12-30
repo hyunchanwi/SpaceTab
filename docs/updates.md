@@ -10,7 +10,7 @@ SpaceTab uses two independent signatures:
 ## Pipeline
 
 1. **Planning** runs roughly every six hours. Each check resolves Cra's stable release and main branch to commits, reads the two engine pins as plain text, and verifies the arm64 asset URL and SHA-256 metadata. The engine tag can be marked as a prerelease. The digest binds the download to that asset. It cannot independently establish authorship. The controller never executes the upstream build script or merges upstream app code.
-2. **Build and test**. A private Apple silicon worker compiles the application against the pinned engine in a new directory. If the worker is unavailable or cannot start within about 100 seconds, a GitHub-hosted Mac builds the app. The controller checks each returned archive against the request, workflow revision, digests and release plan. A compilation error or an invalid archive stops the release. A GitHub-hosted Mac checks the bundle, runs model and native tests, and tests isolated launch, quit and restore. The build and test jobs have no publishing token or app/update signing key. A separate test identity verifies code-signing and Keychain continuity.
+2. **Build and test in parallel.** One hosted Mac runs the model, native, migration, storage and update-signature tests. At the same time, a private Apple silicon worker compiles the same candidate against the pinned engine in a new directory. If the worker is unavailable or cannot start within about 100 seconds, a GitHub-hosted Mac builds the app. The controller checks each returned archive against the request, workflow revision, digests and release plan. A hosted Mac checks the bundle and tests isolated launch, quit and restore. A separate test identity verifies code-signing and Keychain continuity. Both branches must succeed before signing. Neither branch has a publishing token or an app or update signing key.
 3. **Sign:** validate the artifact bundle identifier, version, feed URL, update key and ZIP paths. Import the pinned app-signing identity into a temporary Keychain. Sign nested code from the inside out, then verify strictly. The browser is never run in the signing job.
 4. **Notarize, when configured:** Developer ID mode additionally requires Apple notarization, ticket stapling and Gatekeeper assessment. Personal mode never claims notarization.
 5. **Verify signed app:** on a fresh runner without app/update signing credentials or release-write permission, validate the final certificate and run isolated launch, quit, restore and browser origin/profile/TLS boundary checks on the signed app.
@@ -50,12 +50,20 @@ archive is already available, the controller waits one minute and rechecks the
 failed job before resuming that stage with the same run's artifacts. When the
 hosted build itself never started, it waits two minutes before requesting a
 fresh plan. All three images can be affected by the same capacity shortage.
-A manual cancellation, failed test or signature error stops the retry.
+A source test job that never received a Mac can resume once its parallel app job
+has passed. Failed tests, concurrent failures, cancellation by a user or a
+signature error stop the retry.
 
 A new main commit or a newer release run supersedes pending retries.
-Verification-only runs on the same revision have a separate queue and title.
-They skip signing and publication, never trigger release recovery and do not
-reset the maintenance clock.
+Rehearsals on the same revision have a separate queue and title. They never
+promote source, sign an update feed, publish a release, send an update signal,
+trigger release recovery or reset the maintenance clock.
+
+- `check_only=true` stops before signing, even when both switches are set.
+- `signed_rehearsal=true` with `check_only=false` also signs and verifies
+  the app in the regular isolated jobs. The signed test artifact is retained
+  for one day. Compare elapsed time from dispatch through the end of
+  `verify-signed`. Count time spent on simultaneous jobs only once.
 
 An hourly Linux workflow checks for missed runs. After 6 hours and 30 minutes
 without a scheduled or dispatched check on main, it checks the queue again and
